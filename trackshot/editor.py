@@ -1,0 +1,427 @@
+"""Ventana para pegar varias capturas en un solo video.
+
+Pensada para gente que no edita video: la lista se lee de arriba hacia abajo, cada
+transición se elige entre dos opciones visibles a la vez (nada de menús escondidos)
+y hay un solo botón para guardar.
+"""
+
+from __future__ import annotations
+
+import queue
+import subprocess
+import tempfile
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from PIL import Image, ImageTk
+
+from .assembler import (
+    CUT, DEFAULT_FADE, FADE, AssemblyError, Clip, assemble, can_stream_copy,
+    choose_canvas, probe_clip, total_duration,
+)
+from .config import Config
+from .encoder import CREATE_NO_WINDOW, find_ffmpeg
+
+THUMB_W, THUMB_H = 160, 90
+VIDEO_TYPES = [("Videos", "*.mp4 *.webm *.mkv *.mov *.avi"), ("Todos los archivos", "*.*")]
+
+BG_ROW = "#f4f4f5"
+BG_ROW_SELECTED = "#dbeafe"
+
+
+def _fmt(seconds: float) -> str:
+    total = int(round(seconds))
+    return f"{total // 60}:{total % 60:02d}"
+
+
+class AssemblerWindow:
+    def __init__(self, root: tk.Tk, config: Config) -> None:
+        self.config = config
+        self.clips: list[Clip] = []
+        self.transitions: list[str] = []
+        self.selected: int | None = None
+        self.thumbs: dict[Path, ImageTk.PhotoImage] = {}
+        self.row_widgets: list[tk.Widget] = []
+
+        self._thumb_queue: queue.Queue[tuple[Path, Image.Image | None]] = queue.Queue()
+        self._exporting = False
+        self._cancel = False
+        # El hilo de trabajo escribe acá, nunca en la variable de Tk: tocar Tk
+        # desde otro hilo revienta con «main thread is not in main loop».
+        self._progress_value = 0.0
+        self._progress = tk.DoubleVar(value=0.0)
+        self._status = tk.StringVar(value="Agregá las capturas que querés unir.")
+
+        self.win = tk.Toplevel(root)
+        self.win.title("Armar un video con varias capturas")
+        self.win.geometry("760x640")
+        self.win.minsize(620, 480)
+        self._build_ui()
+        self.win.protocol("WM_DELETE_WINDOW", self._close)
+        self.win.after(120, self._drain_thumbs)
+        self.win.focus_force()
+
+    # --- construcción ------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        toolbar = ttk.Frame(self.win, padding=(12, 12, 12, 6))
+        toolbar.pack(fill="x")
+        self.btn_add = ttk.Button(toolbar, text="➕  Agregar capturas…", command=self._add_clips)
+        self.btn_add.pack(side="left")
+        self.btn_up = ttk.Button(toolbar, text="↑", width=3, command=lambda: self._move(-1))
+        self.btn_up.pack(side="left", padx=(12, 0))
+        self.btn_down = ttk.Button(toolbar, text="↓", width=3, command=lambda: self._move(1))
+        self.btn_down.pack(side="left", padx=(4, 0))
+        self.btn_remove = ttk.Button(toolbar, text="Quitar", command=self._remove)
+        self.btn_remove.pack(side="left", padx=(12, 0))
+        ttk.Label(toolbar, text="Doble clic en una captura para verla",
+                  foreground="#666").pack(side="right")
+
+        # Lista con scroll.
+        body = ttk.Frame(self.win, padding=(12, 0))
+        body.pack(fill="both", expand=True)
+        self.canvas = tk.Canvas(body, highlightthickness=1, highlightbackground="#d4d4d8",
+                                background="#ffffff")
+        scroll = ttk.Scrollbar(body, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=scroll.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        self.list_frame = tk.Frame(self.canvas, background="#ffffff")
+        self.list_window = self.canvas.create_window(
+            (0, 0), window=self.list_frame, anchor="nw"
+        )
+        self.list_frame.bind(
+            "<Configure>",
+            lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")),
+        )
+        self.canvas.bind(
+            "<Configure>",
+            lambda e: self.canvas.itemconfigure(self.list_window, width=e.width),
+        )
+        self.canvas.bind("<Enter>", lambda _e: self.canvas.bind_all("<MouseWheel>", self._wheel))
+        self.canvas.bind("<Leave>", lambda _e: self.canvas.unbind_all("<MouseWheel>"))
+
+        # Opciones.
+        options = ttk.Frame(self.win, padding=(12, 10))
+        options.pack(fill="x")
+        ttk.Label(options, text="Duración del fundido").grid(row=0, column=0, sticky="w")
+        self.fade = tk.DoubleVar(value=DEFAULT_FADE)
+        ttk.Scale(options, from_=0.2, to=2.0, variable=self.fade, length=180,
+                  command=lambda _v: self._refresh_summary()).grid(row=0, column=1, padx=(10, 6))
+        self.fade_label = ttk.Label(options, text="0,5 s", width=6)
+        self.fade_label.grid(row=0, column=2, sticky="w")
+
+        self.bookend = tk.BooleanVar(value=True)
+        ttk.Checkbutton(options, text="Aparecer desde negro y terminar en negro",
+                        variable=self.bookend, command=self._refresh_summary
+                        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+
+        self.summary = ttk.Label(options, text="", foreground="#444")
+        self.summary.grid(row=2, column=0, columnspan=3, sticky="w", pady=(10, 0))
+
+        # Pie.
+        footer = ttk.Frame(self.win, padding=(12, 0, 12, 12))
+        footer.pack(fill="x")
+        self.bar = ttk.Progressbar(footer, variable=self._progress, maximum=1.0)
+        self.bar.pack(fill="x", pady=(0, 8))
+        ttk.Label(footer, textvariable=self._status, foreground="#444").pack(side="left")
+        self.btn_close = ttk.Button(footer, text="Cerrar", command=self._close)
+        self.btn_close.pack(side="right")
+        self.btn_save = ttk.Button(footer, text="Guardar video final…", command=self._export)
+        self.btn_save.pack(side="right", padx=(0, 8))
+
+        self._rebuild_list()
+
+    def _wheel(self, event: tk.Event) -> None:
+        self.canvas.yview_scroll(-int(event.delta / 120), "units")
+
+    # --- lista -------------------------------------------------------------
+
+    def _rebuild_list(self) -> None:
+        for widget in self.list_frame.winfo_children():
+            widget.destroy()
+        self.row_widgets = []
+
+        if not self.clips:
+            tk.Label(
+                self.list_frame,
+                text="\n\nTodavía no agregaste capturas.\n\n"
+                     "Usá «Agregar capturas…» y elegí los videos en el orden que quieras.\n"
+                     "Después podés reordenarlos con ↑ y ↓.\n",
+                background="#ffffff", foreground="#71717a", justify="center",
+            ).pack(pady=40)
+            self._refresh_summary()
+            return
+
+        for index, clip in enumerate(self.clips):
+            self._build_row(index, clip)
+            if index < len(self.transitions):
+                self._build_transition(index)
+        self._refresh_summary()
+
+    def _build_row(self, index: int, clip: Clip) -> None:
+        selected = index == self.selected
+        row = tk.Frame(self.list_frame, background=BG_ROW_SELECTED if selected else BG_ROW,
+                       padx=10, pady=8)
+        row.pack(fill="x", padx=10, pady=(8 if index == 0 else 0, 0))
+
+        thumb = self.thumbs.get(clip.path)
+        holder = tk.Label(row, background="#18181b", width=0 if thumb else 22,
+                          height=0 if thumb else 5)
+        if thumb:
+            holder.configure(image=thumb)
+        else:
+            holder.configure(text="…", foreground="#a1a1aa")
+        holder.pack(side="left")
+
+        info = tk.Frame(row, background=row["background"])
+        info.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        tk.Label(info, text=f"{index + 1}.  {clip.path.name}", background=row["background"],
+                 font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(info, text=f"{clip.label}   ·   {clip.width}×{clip.height}   ·   "
+                            f"{clip.fps:g} fps",
+                 background=row["background"], foreground="#52525b", anchor="w").pack(fill="x")
+
+        for widget in (row, holder, info, *info.winfo_children()):
+            widget.bind("<Button-1>", lambda _e, i=index: self._select(i))
+            widget.bind("<Double-Button-1>", lambda _e, c=clip: self._preview(c))
+        self.row_widgets.append(row)
+
+    def _build_transition(self, index: int) -> None:
+        """Selector entre dos clips: las dos opciones siempre a la vista."""
+        holder = tk.Frame(self.list_frame, background="#ffffff")
+        holder.pack(fill="x", padx=10)
+
+        tk.Frame(holder, background="#d4d4d8", height=1).pack(
+            side="left", fill="x", expand=True, pady=14, padx=(30, 10))
+
+        var = tk.StringVar(value=self.transitions[index])
+
+        def changed() -> None:
+            self.transitions[index] = var.get()
+            self._refresh_summary()
+
+        box = tk.Frame(holder, background="#ffffff")
+        box.pack(side="left")
+        tk.Radiobutton(box, text="Corte", value=CUT, variable=var, command=changed,
+                       background="#ffffff", activebackground="#ffffff").pack(side="left")
+        tk.Radiobutton(box, text="Fundido", value=FADE, variable=var, command=changed,
+                       background="#ffffff", activebackground="#ffffff").pack(side="left")
+
+        tk.Frame(holder, background="#d4d4d8", height=1).pack(
+            side="left", fill="x", expand=True, pady=14, padx=(10, 30))
+
+    def _select(self, index: int) -> None:
+        self.selected = index
+        self._rebuild_list()
+
+    def _refresh_summary(self) -> None:
+        self.fade_label.configure(text=f"{self.fade.get():.1f} s".replace(".", ","))
+        if not self.clips:
+            self.summary.configure(text="")
+            self.btn_save.state(["disabled"])
+            if not self._exporting:
+                self._status.set("Agregá las capturas que querés unir.")
+            return
+        self.btn_save.state(["!disabled"] if not self._exporting else ["disabled"])
+        if not self._exporting:
+            # Cualquier cambio invalida el resultado anterior, así que el pie
+            # vuelve a la indicación en vez de dejar un «Listo» viejo.
+            self._status.set("Cuando esté listo, tocá «Guardar video final…».")
+        duration = total_duration(self.clips, self.transitions, self.fade.get())
+        width, height = choose_canvas(self.clips)
+        fast = can_stream_copy(self.clips, self.transitions, self.bookend.get())
+        speed = "  ·   se guarda al instante (sin recodificar)" if fast else ""
+        self.summary.configure(
+            text=f"{len(self.clips)} capturas   ·   duración final {_fmt(duration)}"
+                 f"   ·   {width}×{height}{speed}"
+        )
+
+    # --- acciones ----------------------------------------------------------
+
+    def _add_clips(self) -> None:
+        paths = filedialog.askopenfilenames(
+            parent=self.win, title="Elegí las capturas a unir",
+            initialdir=str(self.config.output_dir), filetypes=VIDEO_TYPES,
+        )
+        if not paths:
+            return
+        rejected = []
+        for raw in paths:
+            path = Path(raw)
+            try:
+                clip = probe_clip(path, str(self.config.get("ffmpeg_path", "")))
+            except AssemblyError:
+                rejected.append(path.name)
+                continue
+            if self.clips:
+                self.transitions.append(CUT)
+            self.clips.append(clip)
+            threading.Thread(target=self._make_thumb, args=(path,), daemon=True).start()
+        self.selected = len(self.clips) - 1 if self.clips else None
+        self._rebuild_list()
+        if rejected:
+            messagebox.showwarning(
+                "Trackshot",
+                "No se pudieron leer estos archivos:\n\n" + "\n".join(rejected),
+                parent=self.win,
+            )
+
+    def _make_thumb(self, path: Path) -> None:
+        """Extrae el primer cuadro. Corre en un hilo aparte para no congelar la ventana."""
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                shot = Path(tmp) / "t.png"
+                subprocess.run(
+                    [find_ffmpeg(str(self.config.get("ffmpeg_path", ""))),
+                     "-hide_banner", "-loglevel", "error", "-y", "-ss", "0.1",
+                     "-i", str(path), "-frames:v", "1",
+                     "-vf", f"scale={THUMB_W}:{THUMB_H}:force_original_aspect_ratio=decrease,"
+                            f"pad={THUMB_W}:{THUMB_H}:(ow-iw)/2:(oh-ih)/2:color=black",
+                     str(shot)],
+                    check=True, creationflags=CREATE_NO_WINDOW,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                self._thumb_queue.put((path, Image.open(shot).copy()))
+        except (subprocess.CalledProcessError, OSError):
+            self._thumb_queue.put((path, None))
+
+    def _drain_thumbs(self) -> None:
+        """Pasa las miniaturas listas a la interfaz. Corre en el hilo de Tk."""
+        changed = False
+        while True:
+            try:
+                path, image = self._thumb_queue.get_nowait()
+            except queue.Empty:
+                break
+            if image is not None:
+                self.thumbs[path] = ImageTk.PhotoImage(image)
+                changed = True
+        if changed:
+            self._rebuild_list()
+        if self.win.winfo_exists():
+            self.win.after(150, self._drain_thumbs)
+
+    def _move(self, delta: int) -> None:
+        if self.selected is None:
+            return
+        target = self.selected + delta
+        if not 0 <= target < len(self.clips):
+            return
+        self.clips[self.selected], self.clips[target] = (
+            self.clips[target], self.clips[self.selected]
+        )
+        self.selected = target
+        self._rebuild_list()
+
+    def _remove(self) -> None:
+        if self.selected is None or not self.clips:
+            return
+        self.clips.pop(self.selected)
+        if self.transitions:
+            # Se cae la transición que quedó colgando de ese clip.
+            self.transitions.pop(min(self.selected, len(self.transitions) - 1))
+        self.selected = min(self.selected, len(self.clips) - 1) if self.clips else None
+        self._rebuild_list()
+
+    def _preview(self, clip: Clip) -> None:
+        try:
+            import os
+
+            os.startfile(clip.path)  # noqa: S606 - archivo elegido por el usuario
+        except OSError:
+            pass
+
+    # --- exportar ----------------------------------------------------------
+
+    def _export(self) -> None:
+        if self._exporting or not self.clips:
+            return
+        if len(self.clips) < 2 and not messagebox.askyesno(
+            "Trackshot", "Hay una sola captura. ¿Guardarla igual como video final?",
+            parent=self.win,
+        ):
+            return
+
+        target = filedialog.asksaveasfilename(
+            parent=self.win, title="Guardar video final",
+            initialdir=str(self.config.output_dir),
+            initialfile="procedimiento.mp4",
+            defaultextension=".mp4", filetypes=[("Video MP4", "*.mp4")],
+        )
+        if not target:
+            return
+
+        self._exporting = True
+        self._cancel = False
+        self._progress_value = 0.0
+        self._progress.set(0.0)
+        self._status.set("Armando el video…")
+        for button in (self.btn_save, self.btn_add, self.btn_remove, self.btn_up, self.btn_down):
+            button.state(["disabled"])
+        self.btn_close.configure(text="Cancelar")
+
+        clips = list(self.clips)
+        transitions = list(self.transitions)
+        fade = self.fade.get()
+        bookend = self.bookend.get()
+        result: dict = {}
+
+        def report(fraction: float) -> None:
+            self._progress_value = fraction
+
+        def work() -> None:
+            try:
+                result["path"] = assemble(
+                    clips, transitions, Path(target), fade=fade, bookend=bookend,
+                    ffmpeg_override=str(self.config.get("ffmpeg_path", "")),
+                    on_progress=report,
+                    should_cancel=lambda: self._cancel,
+                )
+            except Exception as exc:  # noqa: BLE001 - todo fallo debe llegar a la interfaz
+                result["error"] = str(exc) or exc.__class__.__name__
+            finally:
+                result["done"] = True
+
+        threading.Thread(target=work, daemon=True).start()
+        self._poll_export(result)
+
+    def _poll_export(self, result: dict) -> None:
+        if not result.get("done"):
+            self._progress.set(self._progress_value)
+            self.win.after(150, lambda: self._poll_export(result))
+            return
+
+        self._exporting = False
+        for button in (self.btn_save, self.btn_add, self.btn_remove, self.btn_up, self.btn_down):
+            button.state(["!disabled"])
+        self.btn_close.configure(text="Cerrar")
+        self._progress.set(0.0)
+
+        error = result.get("error") or (
+            None if result.get("path") else "El proceso terminó sin escribir el archivo."
+        )
+        if error:
+            self._status.set("No se pudo guardar.")
+            if "Cancelado" not in error:
+                messagebox.showerror("Trackshot", error, parent=self.win)
+            return
+
+        path = Path(result["path"])
+        size_mb = path.stat().st_size / 1_048_576 if path.exists() else 0
+        self._status.set(f"Listo: {path.name}  ·  {size_mb:.1f} MB")
+        if messagebox.askyesno(
+            "Trackshot", f"Video guardado:\n\n{path}\n\n¿Lo abrimos?", parent=self.win
+        ):
+            self._preview(Clip(path, 0, 0, 0, 0))
+
+    def _close(self) -> None:
+        if self._exporting:
+            self._cancel = True
+            self._status.set("Cancelando…")
+            return
+        self.canvas.unbind_all("<MouseWheel>")
+        self.win.destroy()

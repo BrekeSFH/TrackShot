@@ -1,0 +1,23 @@
+Trackshot queda corriendo en la bandeja del sistema, al lado del reloj.
+Si no ves el ícono verde, tocá la flechita "^" y arrastralo hacia afuera para fijarlo.
+
+COMO SE USA
+
+  1. Apreta Impr Pant  ->  la pantalla se oscurece
+  2. Arrastra para definir el area a grabar (se ajusta sola a 16:9)
+  3. Al soltar, empieza a grabar y el recuadro sigue al puntero
+  4. Apreta Esc para detener y guardar
+
+Los videos quedan en tu carpeta Videos\Trackshot.
+
+Para unir varias capturas en un solo video, usa el menu de la bandeja:
+"Armar un video con varias capturas".
+
+OJO CON LOS ATAJOS
+
+Greenshot y otras herramientas de captura usan las mismas teclas de Impr Pant.
+El programa que arranca primero se queda con ellas. Si los atajos no responden,
+cambialos en Preferencias -> Atajos.
+
+Trackshot es software libre bajo licencia GPL v3. Incluye FFmpeg (tambien GPL).
+Ver LICENSE y THIRD-PARTY.md en la carpeta de instalacion.

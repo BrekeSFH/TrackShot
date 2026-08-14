@@ -1,0 +1,121 @@
+name: Compilar instalador
+
+# Con un tag vX.Y.Z compila y publica la release.
+# A mano (workflow_dispatch) compila y deja el instalador como artefacto.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Fijar la versión del tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python tools/stamp_version.py "${{ github.ref_name }}"
+
+      - name: Leer la versión
+        id: version
+        shell: pwsh
+        run: |
+          $v = python tools/stamp_version.py
+          "value=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      # ffmpeg son ~200 MB; se cachea por versión del script de descarga.
+      - name: Caché de ffmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: vendor/ffmpeg
+          key: ffmpeg-${{ hashFiles('tools/fetch_ffmpeg.py') }}-v1
+
+      - name: Descargar ffmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: python tools/fetch_ffmpeg.py
+
+      - name: Generar el ícono
+        run: python tools/make_icon.py
+
+      - name: Compilar el ejecutable
+        run: pyinstaller trackshot.spec --noconfirm --log-level WARN
+
+      - name: Diagnóstico del build
+        shell: pwsh
+        run: |
+          # El runner no tiene sesión gráfica: la captura de pantalla puede fallar,
+          # pero ffmpeg, tkinter y Pillow tienen que resolverse igual.
+          $out = "diag.txt"
+          $p = Start-Process -FilePath "dist\Trackshot\Trackshot.exe" `
+                 -ArgumentList "--diagnostico" -Wait -PassThru -NoNewWindow `
+                 -RedirectStandardOutput $out
+          Get-Content $out
+          if (-not (Select-String -Path $out -Pattern "\[ok\] ffmpeg" -Quiet)) {
+            throw "El ejecutable no encuentra su ffmpeg."
+          }
+
+      - name: Compilar el instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc /Q "/DAppVersion=${{ steps.version.outputs.value }}" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Fallo Inno Setup." }
+          Get-ChildItem dist\installer
+
+      - name: Calcular el SHA256
+        id: hash
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\installer\*.exe | Select-Object -First 1
+          $sha = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
+          "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "El instalador pesa {0:N0} MB" -f ($setup.Length / 1MB)
+          "SHA256: $sha"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Trackshot-${{ steps.version.outputs.value }}-setup
+          path: dist/installer/*.exe
+
+      - name: Publicar la release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/installer/*.exe
+          generate_release_notes: true
+          body: |
+            ## Instalación
+
+            Bajá `Trackshot-${{ steps.version.outputs.value }}-setup.exe` y ejecutalo.
+            Se instala por usuario, sin pedir permisos de administrador, y trae ffmpeg
+            adentro: no hace falta instalar nada más.
+
+            Windows SmartScreen puede avisar que no reconoce el programa, porque el
+            instalador no está firmado con un certificado comercial. Es
+            **Más información → Ejecutar de todas formas**.
+
+            `SHA256: ${{ steps.hash.outputs.sha256 }}`
+
+            ---
+            Trackshot es software libre bajo GPL v3 e incluye FFmpeg (también GPL).
+            Ver `LICENSE` y `THIRD-PARTY.md`.

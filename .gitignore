@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Binarios de ffmpeg: los baja tools/fetch_ffmpeg.py, no van al repositorio (200 MB).
+vendor/
+
+# Resultados de la compilación.
+build/
+dist/
+assets/*.ico
