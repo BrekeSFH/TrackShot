@@ -20,11 +20,12 @@ from pystray import Menu, MenuItem
 
 from . import win32c as w
 from .config import LOG_PATH, Config
-from .dialogs import show_about, show_window_picker
+from .dialogs import ask_session_name, show_about, show_window_picker
 from .editor import AssemblerWindow
 from .encoder import FFmpegNotFound, find_ffmpeg
 from .hotkeys import HotkeyManager, describe
 from .icons import ICON_IDLE, ICON_RECORDING
+from .naming import list_sessions, slugify
 from .overlay import COLOR_RECORDING, REFRESH_MS, BoundsOverlay, HudWindow
 from .prefs import PreferencesDialog
 from .recorder import Recorder
@@ -210,6 +211,56 @@ class TrackshotApp:
     def act_stop(self) -> None:
         self.recorder.stop()
 
+    # --- procedimientos ----------------------------------------------------
+
+    @property
+    def session(self) -> dict | None:
+        value = self.config.get("state.session")
+        return value if isinstance(value, dict) and value.get("slug") else None
+
+    def act_new_session(self) -> None:
+        if self.recorder.active:
+            return
+
+        def done(name: str | None) -> None:
+            if not name:
+                return
+            slug = slugify(name)
+            self.config.set("state.session", {"name": name.strip(), "slug": slug})
+            try:
+                (self.config.output_dir / slug).mkdir(parents=True, exist_ok=True)
+                self.config.save()
+            except OSError:
+                pass
+            self._refresh_menu()
+            self._notify(
+                f"Procedimiento «{name.strip()}».\n"
+                f"Las tomas van a guardarse como {slug}-01, {slug}-02, …"
+            )
+
+        existing = [s.slug for s in list_sessions(self.config.output_dir)]
+        self._post(lambda: ask_session_name(self.root, done, existing))
+
+    def act_end_session(self) -> None:
+        session = self.session
+        self.config.set("state.session", None)
+        try:
+            self.config.save()
+        except OSError:
+            pass
+        self._refresh_menu()
+        if session:
+            folder = self.config.output_dir / session["slug"]
+            clips = len([f for f in folder.glob("*") if f.is_file()]) if folder.is_dir() else 0
+            self._notify(f"Procedimiento «{session['name']}» cerrado, {clips} tomas.")
+
+    def act_open_session_folder(self) -> None:
+        session = self.session
+        if session:
+            self._reveal(self.config.output_dir / session["slug"])
+        else:
+            self.act_open_folder()
+
     def _stop_if_busy(self) -> bool:
         """Si ya está grabando, el mismo atajo detiene. True si no hay que seguir."""
         if self.recorder.active:
@@ -267,8 +318,11 @@ class TrackshotApp:
         if bounds is not None and self.overlay.win is not None:
             self.overlay.set_region(bounds)
             stop_key = describe(str(self.config.get("hotkeys.stop", "Escape")))
+            output = self.recorder.current_output
+            # Con un procedimiento activo conviene ver qué toma se está grabando.
+            clip = f"{output.stem}   ·   " if output and self.session else ""
             self.hud.update(
-                f"● REC  {self.recorder.elapsed_text()}   ·   "
+                f"● REC  {self.recorder.elapsed_text()}   ·   {clip}"
                 f"{stop_key} para detener y guardar",
                 bounds, COLOR_RECORDING,
             )
@@ -300,16 +354,18 @@ class TrackshotApp:
     def act_open_folder(self) -> None:
         self._reveal(self.config.output_dir)
 
-    def act_assemble(self) -> None:
+    def act_assemble(self, session_slug: str | None = None) -> None:
         if not self._guard_ffmpeg():
             return
         if self._assembler is not None and self._assembler.win.winfo_exists():
             self._post(self._assembler.win.focus_force)
             return
-        self._post(self._open_assembler)
+        self._post(lambda: self._open_assembler(session_slug))
 
-    def _open_assembler(self) -> None:
+    def _open_assembler(self, session_slug: str | None = None) -> None:
         self._assembler = AssemblerWindow(self.root, self.config)
+        if session_slug:
+            self._assembler.load_session_by_slug(session_slug)
 
     def act_preferences(self) -> None:
         self._post(
@@ -408,6 +464,25 @@ class TrackshotApp:
             lambda _i: self.act_fixed_region(), visible=not recording,
         )
         yield Menu.SEPARATOR
+        session = self.session
+        if session:
+            folder = self.config.output_dir / session["slug"]
+            done = len(list(folder.glob("*.*"))) if folder.is_dir() else 0
+            yield MenuItem(
+                f"📁  Procedimiento: {session['name']}  ({done} tomas)",
+                Menu(
+                    MenuItem("Abrir su carpeta", lambda _i: self.act_open_session_folder()),
+                    MenuItem("Armar el video de este procedimiento…",
+                             lambda _i: self.act_assemble(session["slug"])),
+                    Menu.SEPARATOR,
+                    MenuItem("Terminar procedimiento", lambda _i: self.act_end_session()),
+                ),
+            )
+        else:
+            yield MenuItem(
+                "📁  Empezar un procedimiento…",
+                lambda _i: self.act_new_session(), visible=not recording,
+            )
         yield MenuItem(
             "🎬  Armar un video con varias capturas…",
             lambda _i: self.act_assemble(), visible=not recording,

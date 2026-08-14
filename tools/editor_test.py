@@ -126,6 +126,26 @@ def main() -> int:
         passed &= check("el estado avisa que terminó", "Listo" in win._status.get(),
                         win._status.get())
 
+    print("\n6. Cargar un procedimiento entero")
+    session = tmp / "alta-de-usuario"
+    session.mkdir()
+    # A propósito 1, 2 y 10: si ordenara como texto, el 10 quedaría segundo.
+    for index in (1, 2, 10):
+        make_clip(session / f"alta-de-usuario-{index:02d}.mp4", "gray", 2.0)
+    win.clips = []
+    win.transitions = []
+    win.session_name = None
+    win.load_session_by_slug("alta-de-usuario")
+    pump(root, 0.5)
+    passed &= check("carga las 3 tomas", len(win.clips) == 3, f"{len(win.clips)}")
+    passed &= check("en orden natural",
+                    [c.path.stem[-2:] for c in win.clips] == ["01", "02", "10"],
+                    str([c.path.name for c in win.clips]))
+    passed &= check("todas por corte al principio",
+                    win.transitions == [CUT, CUT], str(win.transitions))
+    passed &= check("recuerda el nombre para el video final",
+                    win.session_name == "alta-de-usuario", str(win.session_name))
+
     win._close()
     root.destroy()
     print("\n" + ("TODO OK" if passed else "HUBO FALLAS"))

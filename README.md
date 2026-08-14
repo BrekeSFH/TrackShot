@@ -132,6 +132,31 @@ La cámara nunca se sale de los bordes de la pantalla.
 
 ---
 
+## Procedimientos: varias tomas que van juntas
+
+Un procedimiento largo sale mejor en varias tomas cortas. El problema es que después
+`trackshot-20260814-101337.mp4` no te dice nada sobre qué toma es ni con cuáles va.
+
+Desde la bandeja, **📁 Empezar un procedimiento…** te pide un nombre y a partir de ahí
+cada toma se guarda sola, agrupada y numerada:
+
+```
+Videos\Trackshot\alta-de-usuario\alta-de-usuario-01.mp4
+                                 alta-de-usuario-02.mp4
+                                 alta-de-usuario-03.mp4
+```
+
+El nombre se convierte en algo que Windows acepta: *«Configuración de red»* queda como
+`configuracion-de-red`. Mientras grabás, el cartel te muestra qué toma estás haciendo.
+
+La numeración se calcula mirando los archivos que ya están, no con un contador guardado.
+Si borrás una toma fallida o copiás otra a mano, la cuenta sigue siendo coherente con lo
+que hay en la carpeta.
+
+En el menú, el procedimiento activo muestra cuántas tomas lleva y desde ahí se abre su
+carpeta, se arma su video o se lo cierra. Sin ninguno activo, las tomas sueltas siguen
+guardándose con fecha y hora como siempre.
+
 ## Armar un video con varias capturas
 
 Un procedimiento largo sale mejor en varias tomas cortas que en una sola. El menú de la
@@ -152,8 +177,12 @@ vista, sin menús escondidos:
   (0,5 s por defecto) y vale para todos los fundidos.
 - **Aparecer desde negro y terminar en negro** — le da terminación al video final.
 
+**📁 Cargar un procedimiento…** trae todas sus tomas de una, ya en orden — que es
+justamente para lo que sirve agruparlas. *Agregar sueltas* deja elegir videos a mano.
+
 Se reordena con ↑ ↓, se saca con *Quitar*, y con doble clic se ve una captura en el
-reproductor. Abajo siempre está la duración final y el tamaño de salida.
+reproductor. Abajo siempre está la duración final y el tamaño de salida. El video final
+se propone con el nombre del procedimiento (`alta-de-usuario-final.mp4`).
 
 **Si son todos cortes y las capturas tienen el mismo tamaño, se guarda al instante**, sin
 recodificar: se pegan los archivos tal cual. Con cualquier fundido hay que recodificar y
@@ -282,6 +311,7 @@ apaga el marco a propósito para no grabarlo dentro del video, y te avisa.
 .\.venv\Scripts\python.exe tools\smoke_test.py      # captura, seguimiento y encoding
 .\.venv\Scripts\python.exe tools\overlay_test.py    # que el marco NO salga en el video
 .\.venv\Scripts\python.exe tools\flow_test.py       # arrastrar → grabar → Esc guarda
+.\.venv\Scripts\python.exe tools\naming_test.py     # slugs, numeración, procedimientos
 .\.venv\Scripts\python.exe tools\assemble_test.py   # cortes, fundidos y escalado
 .\.venv\Scripts\python.exe tools\editor_test.py     # la ventana de armado, por código
 ```
@@ -305,6 +335,7 @@ trackshot/
   hotkeys.py    Atajos globales, permanentes y los temporales de la grabación
   overlay.py    Marco del área y cartel de estado, excluidos de la captura
   selector.py   Overlay para definir el área, con aspecto fijo
+  naming.py     Slugs, numeración de tomas y detección de procedimientos
   assembler.py  Pegado de clips con cortes y fundidos (solo ffmpeg, sin interfaz)
   editor.py     Ventana para armar el video final
   dialogs.py    Elegir ventana, Acerca de

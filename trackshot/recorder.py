@@ -13,6 +13,7 @@ from . import win32c as w
 from .capture import Grabber
 from .config import LOG_PATH, Config
 from .encoder import Encoder
+from .naming import clip_name, next_clip_index
 from .tracker import CameraTracker
 
 Mode = str  # "follow" | "region" | "window" | "fullscreen"
@@ -40,6 +41,8 @@ class Recorder:
         # Encuadre que se está capturando ahora mismo, para que el marco en
         # pantalla lo siga. Asignación atómica: se lee desde el hilo de Tk.
         self.current_region: tuple[int, int, int, int] | None = None
+        # Archivo que se está escribiendo, para mostrarlo mientras se graba.
+        self.current_output: Path | None = None
 
     # --- estado ------------------------------------------------------------
 
@@ -91,9 +94,18 @@ class Recorder:
 
     def _target_path(self) -> Path:
         fmt = str(self.config.get("video.format", "mp4")).lower()
+        suffix = EXTENSIONS.get(fmt, ".mp4")
+
+        session = self.config.get("state.session")
+        if isinstance(session, dict) and session.get("slug"):
+            slug = str(session["slug"])
+            folder = self.config.output_dir / slug
+            index = next_clip_index(folder, slug)
+            pattern = self.config.get("output.session_pattern", "{slug}-{n:02d}")
+            return folder / clip_name(slug, index, suffix, pattern)
+
         pattern = self.config.get("output.filename_pattern", "trackshot-%Y%m%d-%H%M%S")
-        name = datetime.now().strftime(pattern)
-        return self.config.output_dir / f"{name}{EXTENSIONS.get(fmt, '.mp4')}"
+        return self.config.output_dir / f"{datetime.now().strftime(pattern)}{suffix}"
 
     def _resolve_geometry(
         self, mode: Mode, region: tuple[int, int, int, int] | None, hwnd: int | None,
@@ -128,6 +140,7 @@ class Recorder:
             )
             fps = max(1, min(60, int(self.config.get("video.fps", 15))))
             path = self._target_path()
+            self.current_output = path
 
             tracker: CameraTracker | None = None
             if mode == "follow":
@@ -221,6 +234,7 @@ class Recorder:
                 if encoder.frames_written == 0 and error is None:
                     error = "No se capturó ningún frame."
             self.current_region = None
+            self.current_output = None
             self.active = False
             self._stop.clear()
 

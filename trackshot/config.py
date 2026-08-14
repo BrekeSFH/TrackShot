@@ -60,7 +60,10 @@ DEFAULTS: dict[str, Any] = {
     },
     "output": {
         "directory": str(DEFAULT_OUTPUT_DIR),
+        # Nombre de una toma suelta, sin procedimiento activo.
         "filename_pattern": "trackshot-%Y%m%d-%H%M%S",
+        # Nombre de una toma dentro de un procedimiento: {slug} y {n}.
+        "session_pattern": "{slug}-{n:02d}",
         "open_folder_after": False,
     },
     "limits": {
@@ -84,6 +87,9 @@ DEFAULTS: dict[str, Any] = {
         # Última región fija usada, para "Grabar última región".
         "last_region": None,
         "last_output": None,
+        # Procedimiento en curso: {"name": ..., "slug": ...} o None.
+        # Mientras haya uno activo, cada toma va a su carpeta y se numera sola.
+        "session": None,
     },
     "ffmpeg_path": "",
 }

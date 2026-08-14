@@ -1,5 +1,21 @@
 # Cambios
 
+## Sin publicar
+
+### Procedimientos
+
+- Las tomas de un mismo procedimiento se agrupan en su carpeta y se numeran solas
+  (`alta-de-usuario-01.mp4`, `-02`, …), en vez de quedar con nombres opacos con fecha
+  y hora que no dicen a qué grupo pertenecen.
+- El nombre se convierte a algo válido para Windows: acentos, símbolos y nombres
+  reservados como `CON` se resuelven solos.
+- La numeración se calcula mirando la carpeta, así borrar o agregar tomas a mano no la
+  descoloca.
+- El menú de la bandeja muestra el procedimiento activo y cuántas tomas lleva; el cartel
+  de grabación muestra qué toma se está haciendo.
+- El ensamblador carga un procedimiento entero de una, ya en orden, y propone el nombre
+  del video final a partir de él.
+
 ## 1.0.0
 
 Primera versión.

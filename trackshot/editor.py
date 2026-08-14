@@ -22,7 +22,9 @@ from .assembler import (
     choose_canvas, probe_clip, total_duration,
 )
 from .config import Config
+from .dialogs import pick_session
 from .encoder import CREATE_NO_WINDOW, find_ffmpeg
+from .naming import list_sessions
 
 THUMB_W, THUMB_H = 160, 90
 VIDEO_TYPES = [("Videos", "*.mp4 *.webm *.mkv *.mov *.avi"), ("Todos los archivos", "*.*")]
@@ -44,6 +46,8 @@ class AssemblerWindow:
         self.selected: int | None = None
         self.thumbs: dict[Path, ImageTk.PhotoImage] = {}
         self.row_widgets: list[tk.Widget] = []
+        # Procedimiento cargado, si lo hay: da el nombre por defecto del video final.
+        self.session_name: str | None = None
 
         self._thumb_queue: queue.Queue[tuple[Path, Image.Image | None]] = queue.Queue()
         self._exporting = False
@@ -68,8 +72,12 @@ class AssemblerWindow:
     def _build_ui(self) -> None:
         toolbar = ttk.Frame(self.win, padding=(12, 12, 12, 6))
         toolbar.pack(fill="x")
-        self.btn_add = ttk.Button(toolbar, text="➕  Agregar capturas…", command=self._add_clips)
-        self.btn_add.pack(side="left")
+        self.btn_session = ttk.Button(
+            toolbar, text="📁  Cargar un procedimiento…", command=self._load_session
+        )
+        self.btn_session.pack(side="left")
+        self.btn_add = ttk.Button(toolbar, text="➕  Agregar sueltas…", command=self._add_clips)
+        self.btn_add.pack(side="left", padx=(8, 0))
         self.btn_up = ttk.Button(toolbar, text="↑", width=3, command=lambda: self._move(-1))
         self.btn_up.pack(side="left", padx=(12, 0))
         self.btn_down = ttk.Button(toolbar, text="↓", width=3, command=lambda: self._move(1))
@@ -149,7 +157,8 @@ class AssemblerWindow:
             tk.Label(
                 self.list_frame,
                 text="\n\nTodavía no agregaste capturas.\n\n"
-                     "Usá «Agregar capturas…» y elegí los videos en el orden que quieras.\n"
+                     "«Cargar un procedimiento» trae todas sus tomas de una, ya en orden.\n"
+                     "«Agregar sueltas» te deja elegir videos a mano.\n\n"
                      "Después podés reordenarlos con ↑ y ↓.\n",
                 background="#ffffff", foreground="#71717a", justify="center",
             ).pack(pady=40)
@@ -241,6 +250,57 @@ class AssemblerWindow:
         )
 
     # --- acciones ----------------------------------------------------------
+
+    def _load_session(self) -> None:
+        sessions = list_sessions(self.config.output_dir)
+        if not sessions:
+            messagebox.showinfo(
+                "Trackshot",
+                "Todavía no hay procedimientos.\n\n"
+                "Empezá uno desde el menú de la bandeja: las tomas se agrupan solas\n"
+                "en una carpeta y quedan numeradas en orden.",
+                parent=self.win,
+            )
+            return
+        pick_session(self.win, sessions, self._adopt_session)
+
+    def load_session_by_slug(self, slug: str) -> None:
+        """Carga un procedimiento por su nombre de carpeta, sin preguntar."""
+        match = next(
+            (s for s in list_sessions(self.config.output_dir) if s.slug == slug), None
+        )
+        if match:
+            self._adopt_session(match)
+
+    def _adopt_session(self, session) -> None:
+        """Reemplaza la lista por las tomas del procedimiento, ya en orden."""
+        if session is None:
+            return
+        clips, rejected = [], []
+        for path in session.clips:
+            try:
+                clips.append(probe_clip(path, str(self.config.get("ffmpeg_path", ""))))
+            except AssemblyError:
+                rejected.append(path.name)
+        if not clips:
+            messagebox.showwarning(
+                "Trackshot", "No se pudo leer ninguna toma de ese procedimiento.",
+                parent=self.win,
+            )
+            return
+
+        self.clips = clips
+        self.transitions = [CUT] * (len(clips) - 1)
+        self.selected = 0
+        self.session_name = session.slug
+        for clip in clips:
+            threading.Thread(target=self._make_thumb, args=(clip.path,), daemon=True).start()
+        self._rebuild_list()
+        if rejected:
+            messagebox.showwarning(
+                "Trackshot", "No se pudieron leer:\n\n" + "\n".join(rejected),
+                parent=self.win,
+            )
 
     def _add_clips(self) -> None:
         paths = filedialog.askopenfilenames(
@@ -346,10 +406,16 @@ class AssemblerWindow:
         ):
             return
 
+        # El nombre por defecto sale del procedimiento cargado, o de la carpeta
+        # que comparten las tomas si vinieron todas del mismo lado.
+        folders = {clip.path.parent for clip in self.clips}
+        default = self.session_name or (
+            folders.pop().name if len(folders) == 1 else "procedimiento"
+        )
         target = filedialog.asksaveasfilename(
             parent=self.win, title="Guardar video final",
             initialdir=str(self.config.output_dir),
-            initialfile="procedimiento.mp4",
+            initialfile=f"{default}-final.mp4",
             defaultextension=".mp4", filetypes=[("Video MP4", "*.mp4")],
         )
         if not target:
