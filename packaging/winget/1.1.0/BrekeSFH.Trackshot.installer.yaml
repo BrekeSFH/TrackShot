@@ -1,0 +1,17 @@
+# Generado por tools/make_winget_manifest.py
+PackageIdentifier: BrekeSFH.Trackshot
+PackageVersion: 1.1.0
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: 2026-08-14
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/BrekeSFH/TrackShot/releases/download/v1.1.0/Trackshot-1.1.0-setup.exe
+    InstallerSha256: 322E869FAF0D18F84898C6D6C2AE2FFA407C8FB4286D5CA14012AFD79193301B
+ManifestType: installer
+ManifestVersion: 1.6.0
