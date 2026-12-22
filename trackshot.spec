@@ -19,6 +19,11 @@ datas = [
     (str(VENDOR / name), "ffmpeg")
     for name in ("ffmpeg.exe", "ffprobe.exe", "LICENSE", "README.txt", "VERSION.txt")
 ]
+# La tipografía de la interfaz: theme.py la busca junto a sí mismo, en trackshot/fonts.
+datas += [
+    (str(ROOT / "trackshot" / "fonts" / name), "trackshot/fonts")
+    for name in ("DepartureMono-Regular.otf", "OFL-DepartureMono.txt")
+]
 datas += [
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "README.md"), "."),

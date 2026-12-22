@@ -6,16 +6,18 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable
 
+from . import theme as t
 from .config import Config
 from .hotkeys import HotkeyError, parse
 
 PRESET_SIZES = ["640x360", "854x480", "960x540", "1280x720", "1600x900"]
 ASPECTS = ["16:9", "16:10", "21:9", "4:3", "libre"]
 FORMATS = [
-    ("mp4", "MP4 / H.264 — reproduce en cualquier navegador (recomendado)"),
-    ("webm", "WebM / VP9 — más chico, ideal para web"),
-    ("gif", "GIF animado — pesado, solo para clips muy cortos"),
+    ("mp4", "MP4", "H.264: reproduce en cualquier navegador, WhatsApp o Drive. Recomendado."),
+    ("webm", "WebM", "VP9: bastante más chico a igual calidad. Ideal para una web."),
+    ("gif", "GIF", "Animado: pesa ~7 veces más que el WebM. Solo para clips muy cortos."),
 ]
+TABS = [("capture", "Captura"), ("cursor", "Puntero"), ("output", "Salida"), ("hotkeys", "Atajos")]
 
 
 class PreferencesDialog:
@@ -24,25 +26,41 @@ class PreferencesDialog:
         self.on_saved = on_saved
 
         self.win = tk.Toplevel(root)
-        self.win.title("Preferencias de Trackshot")
+        t.window(self.win, "Preferencias de Trackshot")
         self.win.resizable(False, False)
         self.win.attributes("-topmost", True)
 
         self.vars: dict[str, tk.Variable] = {}
-        notebook = ttk.Notebook(self.win)
-        notebook.pack(fill="both", expand=True, padx=12, pady=(12, 6))
-        notebook.add(self._tab_capture(notebook), text="Captura")
-        notebook.add(self._tab_cursor(notebook), text="Puntero")
-        notebook.add(self._tab_output(notebook), text="Salida")
-        notebook.add(self._tab_hotkeys(notebook), text="Atajos")
+        t.banner(self.win, "Preferencias", tag="TRACKSHOT / CONFIGURACIÓN").pack(fill="x")
 
-        buttons = ttk.Frame(self.win)
-        buttons.pack(fill="x", padx=12, pady=(0, 12))
-        ttk.Button(buttons, text="Restaurar valores", command=self._restore).pack(side="left")
-        ttk.Button(buttons, text="Cancelar", command=self.win.destroy).pack(side="right")
-        ttk.Button(buttons, text="Guardar", command=self._save).pack(side="right", padx=(0, 8))
+        self.tab = tk.StringVar(value=TABS[0][0])
+        bar = ttk.Frame(self.win, padding=(t.px(16), t.px(12), t.px(16), 0))
+        bar.pack(fill="x")
+        t.Segmented(bar, self.tab, TABS, command=self._show_tab, padx=14).pack(side="left")
+
+        stack = ttk.Frame(self.win, padding=(t.px(16), t.px(10), t.px(16), t.px(4)))
+        stack.pack(fill="both", expand=True)
+        self.pages: dict[str, ttk.Frame] = {}
+        for key, build in (("capture", self._tab_capture), ("cursor", self._tab_cursor),
+                           ("output", self._tab_output), ("hotkeys", self._tab_hotkeys)):
+            page = build(stack)
+            # Todas en la misma celda: la ventana toma el tamaño de la más grande.
+            page.grid(row=0, column=0, sticky="nsew")
+            self.pages[key] = page
+        self._show_tab()
+
+        t.dotted_rule(self.win).pack(fill="x", padx=t.px(16), pady=(t.px(8), 0))
+        buttons = ttk.Frame(self.win, padding=(t.px(16), t.px(10), t.px(16), t.px(16)))
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="RESTAURAR VALORES", command=self._restore).pack(side="left")
+        ttk.Button(buttons, text="CANCELAR", command=self.win.destroy).pack(side="right")
+        ttk.Button(buttons, text="GUARDAR", style="Primary.TButton",
+                   command=self._save).pack(side="right", padx=(0, t.px(10)))
 
         self.win.bind("<Escape>", lambda _e: self.win.destroy())
+        self.win.bind("<Control-Tab>", lambda _e: self._cycle(1))
+        self.win.bind("<Control-Shift-Tab>", lambda _e: self._cycle(-1))
+        t.center(self.win)
         self.win.focus_force()
 
     # --- construcción ------------------------------------------------------
@@ -52,200 +70,226 @@ class PreferencesDialog:
         self.vars[path] = var
         return var
 
+    def _show_tab(self) -> None:
+        self.pages[self.tab.get()].tkraise()
+
+    def _cycle(self, step: int) -> str:
+        keys = [key for key, _label in TABS]
+        self.tab.set(keys[(keys.index(self.tab.get()) + step) % len(keys)])
+        self._show_tab()
+        return "break"
+
     @staticmethod
-    def _row(parent: ttk.Frame, row: int, label: str) -> None:
-        ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=5, padx=(0, 12))
+    def _group(parent: ttk.Frame, title: str) -> tk.Frame:
+        group = t.Group(parent, title)
+        group.pack(fill="x", pady=(0, t.px(10)))
+        return group.body
 
-    def _tab_capture(self, parent: ttk.Notebook) -> ttk.Frame:
-        frame = ttk.Frame(parent, padding=16)
+    @staticmethod
+    def _cell(parent: tk.Misc, label: str, width: int = 14, flush: bool = False) -> tk.Frame:
+        """Una fila: celda rotulada a todo el ancho. `flush` deja el hueco sin margen
+        para que un selector segmentado apoye sus divisiones en el borde."""
+        outer, slot = t.cell(parent, label, width)
+        outer.pack(fill="x", pady=(t.px(5), 0))
+        if flush:
+            slot.configure(padx=0, pady=0)
+        return slot
 
-        self._row(frame, 0, "Tamaño del encuadre")
-        size_box = ttk.Frame(frame)
-        size_box.grid(row=0, column=1, sticky="w")
+    @staticmethod
+    def _hint(parent: tk.Misc, text: str) -> None:
+        t.hint(parent, text).pack(anchor="w", pady=(t.px(3), 0))
+
+    @staticmethod
+    def _spin(slot: tk.Frame, var: tk.Variable, low: int, high: int, step: int = 1,
+              width: int = 7) -> ttk.Spinbox:
+        spin = ttk.Spinbox(slot, from_=low, to=high, increment=step, width=width,
+                           textvariable=var, style="Cell.TSpinbox")
+        spin.pack(side="left")
+        return spin
+
+    @staticmethod
+    def _entry(slot: tk.Frame, var: tk.Variable, width: int = 40) -> ttk.Entry:
+        entry = ttk.Entry(slot, textvariable=var, width=width, style="Cell.TEntry")
+        entry.pack(side="left", fill="x", expand=True)
+        return entry
+
+    @staticmethod
+    def _value(slot: tk.Frame, var: tk.StringVar) -> None:
+        ttk.Label(slot, textvariable=var, style="Field.TLabel", width=5, anchor="e"
+                  ).pack(side="left", padx=(t.px(10), 0))
+
+    def _tab_capture(self, parent: ttk.Frame) -> ttk.Frame:
+        frame = ttk.Frame(parent)
+
+        body = self._group(frame, "Encuadre")
+        slot = self._cell(body, "Tamaño")
         width = self._var("region.width", tk.IntVar)
         height = self._var("region.height", tk.IntVar)
-        ttk.Spinbox(size_box, from_=160, to=7680, increment=2, width=7, textvariable=width).pack(side="left")
-        ttk.Label(size_box, text=" × ").pack(side="left")
-        ttk.Spinbox(size_box, from_=120, to=4320, increment=2, width=7, textvariable=height).pack(side="left")
+        self._spin(slot, width, 160, 7680, 2)
+        ttk.Label(slot, text=" × ", style="Field.TLabel").pack(side="left")
+        self._spin(slot, height, 120, 4320, 2)
 
-        preset = tk.StringVar(value="")
-        combo = ttk.Combobox(size_box, values=PRESET_SIZES, width=10, state="readonly", textvariable=preset)
-        combo.pack(side="left", padx=(10, 0))
+        # Presets como opciones a la vista: se marca el que coincide con el tamaño.
+        preset = tk.StringVar()
 
-        def apply_preset(_event=None) -> None:
-            if "x" in preset.get():
-                w_str, h_str = preset.get().split("x")
-                width.set(int(w_str))
-                height.set(int(h_str))
+        def match_preset(*_args) -> None:
+            try:
+                current = f"{width.get()}x{height.get()}"
+            except tk.TclError:
+                current = ""
+            if preset.get() != current:
+                preset.set(current)
 
-        combo.bind("<<ComboboxSelected>>", apply_preset)
+        def apply_preset() -> None:
+            w_str, h_str = preset.get().split("x")
+            width.set(int(w_str))
+            height.set(int(h_str))
 
-        self._row(frame, 10, "Relación de aspecto")
-        aspect = self._var("region.aspect", tk.StringVar)
-        ttk.Combobox(frame, values=ASPECTS, width=12, state="readonly",
-                     textvariable=aspect).grid(row=10, column=1, sticky="w")
-        ttk.Label(frame, text="A esto se fuerza el rectángulo al definir el área. "
-                              "16:9 es el estándar de video horizontal.",
-                  foreground="#666").grid(row=11, column=0, columnspan=2, sticky="w")
+        slot = self._cell(body, "Rápido", flush=True)
+        t.Segmented(slot, preset, [(size, size.split("x")[0]) for size in PRESET_SIZES],
+                    command=apply_preset, outer=False).pack(side="left", fill="y")
+        width.trace_add("write", match_preset)
+        height.trace_add("write", match_preset)
+        match_preset()
 
-        self._row(frame, 1, "Cuadros por segundo")
-        ttk.Spinbox(frame, from_=5, to=60, width=7,
-                    textvariable=self._var("video.fps", tk.IntVar)).grid(row=1, column=1, sticky="w")
+        slot = self._cell(body, "Aspecto", flush=True)
+        t.Segmented(slot, self._var("region.aspect", tk.StringVar),
+                    [(aspect, aspect) for aspect in ASPECTS], outer=False
+                    ).pack(side="left", fill="y")
+        self._hint(body, "A esto se fuerza el rectángulo al definir el área.\n"
+                         "16:9 es el estándar de video horizontal.")
 
-        self._row(frame, 2, "Zona muerta")
+        slot = self._cell(body, "Cuadros/seg")
+        self._spin(slot, self._var("video.fps", tk.IntVar), 5, 60)
+
+        body = self._group(frame, "Seguimiento")
         dead = self._var("follow.dead_zone", tk.DoubleVar)
-        dead_row = ttk.Frame(frame)
-        dead_row.grid(row=2, column=1, sticky="w")
-        ttk.Scale(dead_row, from_=0.0, to=0.9, variable=dead, length=200).pack(side="left")
-        ttk.Label(dead_row, textvariable=self._pct(dead)).pack(side="left", padx=(8, 0))
-        ttk.Label(frame, text="Cuánto puede moverse el mouse sin arrastrar la cámara.",
-                  foreground="#666").grid(row=3, column=1, sticky="w")
+        slot = self._cell(body, "Zona muerta")
+        t.TickSlider(slot, dead, 0.0, 0.9).pack(side="left")
+        self._value(slot, self._pct(dead))
+        self._hint(body, "Cuánto puede moverse el mouse sin arrastrar la cámara.")
 
-        self._row(frame, 4, "Suavizado")
         smooth = self._var("follow.smoothing", tk.DoubleVar)
-        smooth_row = ttk.Frame(frame)
-        smooth_row.grid(row=4, column=1, sticky="w")
-        ttk.Scale(smooth_row, from_=0.03, to=1.0, variable=smooth, length=200).pack(side="left")
-        ttk.Label(smooth_row, textvariable=self._pct(smooth)).pack(side="left", padx=(8, 0))
-        ttk.Label(frame, text="Bajo = movimiento lento y cinematográfico. Alto = pegado al cursor.",
-                  foreground="#666").grid(row=5, column=1, sticky="w")
+        slot = self._cell(body, "Suavizado")
+        t.TickSlider(slot, smooth, 0.03, 1.0).pack(side="left")
+        self._value(slot, self._pct(smooth))
+        self._hint(body, "Bajo = lento y cinematográfico. Alto = pegado al cursor.")
 
-        ttk.Checkbutton(frame, text="Capturar ventanas por capas (menús y tooltips translúcidos)",
+        body = self._group(frame, "Avanzado")
+        ttk.Checkbutton(body, text="Capturar ventanas por capas (menús y tooltips translúcidos)",
                         variable=self._var("capture.layered_windows", tk.BooleanVar)
-                        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(14, 0))
-        ttk.Label(frame, text="Puede hacer parpadear la pantalla en algunas placas de video.",
-                  foreground="#666").grid(row=7, column=0, columnspan=2, sticky="w")
+                        ).pack(anchor="w")
+        self._hint(body, "Puede hacer parpadear la pantalla en algunas placas de video.")
         return frame
 
     @staticmethod
     def _pct(var: tk.DoubleVar) -> tk.StringVar:
         text = tk.StringVar(value=f"{var.get() * 100:.0f}%")
-        var.trace_add("write", lambda *_: text.set(f"{var.get() * 100:.0f}%"))
+
+        def update(*_args) -> None:
+            try:
+                text.set(f"{var.get() * 100:.0f}%")
+            except tk.TclError:
+                pass
+
+        var.trace_add("write", update)
         return text
 
-    def _tab_cursor(self, parent: ttk.Notebook) -> ttk.Frame:
-        frame = ttk.Frame(parent, padding=16)
-        ttk.Checkbutton(frame, text="Dibujar el puntero en el video",
-                        variable=self._var("cursor.draw", tk.BooleanVar)
-                        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=4)
-        ttk.Checkbutton(frame, text="Resaltar el puntero con un halo",
-                        variable=self._var("cursor.highlight", tk.BooleanVar)
-                        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=4)
-        ttk.Checkbutton(frame, text="Marcar los clics",
-                        variable=self._var("cursor.click_flash", tk.BooleanVar)
-                        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=4)
-        self._row(frame, 3, "Radio del halo (px)")
-        ttk.Spinbox(frame, from_=8, to=80, width=7,
-                    textvariable=self._var("cursor.highlight_radius", tk.IntVar)
-                    ).grid(row=3, column=1, sticky="w")
-        ttk.Label(frame, text="El halo y la marca de clic hacen mucho más legible un tutorial.",
-                  foreground="#666").grid(row=4, column=0, columnspan=2, sticky="w", pady=(12, 0))
+    def _tab_cursor(self, parent: ttk.Frame) -> ttk.Frame:
+        frame = ttk.Frame(parent)
 
-        ttk.Separator(frame, orient="horizontal").grid(
-            row=5, column=0, columnspan=2, sticky="ew", pady=14)
+        body = self._group(frame, "Puntero en el video")
+        for path, text in (("cursor.draw", "Dibujar el puntero en el video"),
+                           ("cursor.highlight", "Resaltar el puntero con un halo"),
+                           ("cursor.click_flash", "Marcar los clics")):
+            ttk.Checkbutton(body, text=text, variable=self._var(path, tk.BooleanVar)
+                            ).pack(anchor="w")
+        slot = self._cell(body, "Radio halo px")
+        self._spin(slot, self._var("cursor.highlight_radius", tk.IntVar), 8, 80)
+        self._hint(body, "El halo y la marca de clic hacen mucho más legible un tutorial.")
 
-        ttk.Checkbutton(frame, text="Mostrar en pantalla el marco del área que se graba",
+        body = self._group(frame, "Marco en pantalla")
+        ttk.Checkbutton(body, text="Mostrar el marco del área que se graba",
                         variable=self._var("overlay.show_bounds", tk.BooleanVar)
-                        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=4)
-        self._row(frame, 7, "Grosor del marco (px)")
-        ttk.Spinbox(frame, from_=1, to=10, width=7,
-                    textvariable=self._var("overlay.thickness", tk.IntVar)
-                    ).grid(row=7, column=1, sticky="w")
-        self._row(frame, 8, "Color del marco")
-        color = self._var("overlay.color", tk.StringVar)
-        color_row = ttk.Frame(frame)
-        color_row.grid(row=8, column=1, sticky="w")
-        ttk.Entry(color_row, textvariable=color, width=12).pack(side="left")
-        swatch = tk.Label(color_row, width=3, relief="solid", borderwidth=1)
-        swatch.pack(side="left", padx=(6, 0))
+                        ).pack(anchor="w")
+        slot = self._cell(body, "Grosor px")
+        self._spin(slot, self._var("overlay.thickness", tk.IntVar), 1, 10)
 
-        def paint(*_args) -> None:
-            try:
-                swatch.configure(background=color.get())
-            except tk.TclError:
-                pass  # color a medio tipear
-
-        paint()
-        color.trace_add("write", paint)
-
-        ttk.Label(frame, text="El marco no aparece en el video: se excluye de la captura.",
-                  foreground="#666").grid(row=9, column=0, columnspan=2, sticky="w")
+        self._hint(body, "Verde mientras encuadrás, rojo mientras grabás.\n"
+                         "El marco no aparece en el video: se excluye de la captura.")
         return frame
 
-    def _tab_output(self, parent: ttk.Notebook) -> ttk.Frame:
-        frame = ttk.Frame(parent, padding=16)
+    def _tab_output(self, parent: ttk.Frame) -> ttk.Frame:
+        frame = ttk.Frame(parent)
 
-        self._row(frame, 0, "Formato")
+        body = self._group(frame, "Video")
         fmt = self._var("video.format", tk.StringVar)
-        labels = [label for _key, label in FORMATS]
-        fmt_display = tk.StringVar(value=dict(FORMATS).get(fmt.get(), labels[0]))
-        combo = ttk.Combobox(frame, values=labels, state="readonly", width=52, textvariable=fmt_display)
-        combo.grid(row=0, column=1, sticky="w")
-        combo.bind("<<ComboboxSelected>>", lambda _e: fmt.set(
-            next(k for k, label in FORMATS if label == fmt_display.get())))
+        slot = self._cell(body, "Formato", flush=True)
+        t.Segmented(slot, fmt, [(key, label) for key, label, _desc in FORMATS], outer=False
+                    ).pack(side="left", fill="y")
+        description = tk.StringVar()
 
-        self._row(frame, 1, "Calidad (CRF)")
-        ttk.Spinbox(frame, from_=0, to=51, width=7,
-                    textvariable=self._var("video.quality", tk.IntVar)).grid(row=1, column=1, sticky="w")
-        ttk.Label(frame, text="Menor = mejor calidad y archivo más grande. 24 es un buen equilibrio.",
-                  foreground="#666").grid(row=2, column=1, sticky="w")
+        def describe(*_args) -> None:
+            description.set(next((d for k, _l, d in FORMATS if k == fmt.get()), ""))
 
-        self._row(frame, 3, "Ancho máximo (px)")
-        ttk.Spinbox(frame, from_=0, to=7680, increment=20, width=7,
-                    textvariable=self._var("video.max_width", tk.IntVar)).grid(row=3, column=1, sticky="w")
-        ttk.Label(frame, text="0 = no reescalar.", foreground="#666").grid(row=4, column=1, sticky="w")
+        fmt.trace_add("write", describe)
+        describe()
+        t.hint(body, "", textvariable=description).pack(anchor="w", pady=(t.px(3), 0))
 
-        self._row(frame, 5, "Carpeta de destino")
-        dir_row = ttk.Frame(frame)
-        dir_row.grid(row=5, column=1, sticky="w")
+        slot = self._cell(body, "Calidad CRF")
+        self._spin(slot, self._var("video.quality", tk.IntVar), 0, 51)
+        self._hint(body, "Menor = mejor calidad y archivo más grande. 24 es un buen equilibrio.")
+
+        slot = self._cell(body, "Ancho máx px")
+        self._spin(slot, self._var("video.max_width", tk.IntVar), 0, 7680, 20)
+        self._hint(body, "0 = no reescalar.")
+
+        body = self._group(frame, "Archivos")
+        slot = self._cell(body, "Carpeta")
         directory = self._var("output.directory", tk.StringVar)
-        ttk.Entry(dir_row, textvariable=directory, width=44).pack(side="left")
-        ttk.Button(dir_row, text="…", width=3, command=lambda: self._pick_dir(directory)).pack(side="left", padx=(6, 0))
+        self._entry(slot, directory)
+        ttk.Button(slot, text="…", width=3, command=lambda: self._pick_dir(directory)
+                   ).pack(side="left", padx=(t.px(6), 0))
 
-        self._row(frame, 6, "Patrón de nombre")
-        ttk.Entry(frame, textvariable=self._var("output.filename_pattern", tk.StringVar), width=44
-                  ).grid(row=6, column=1, sticky="w")
+        slot = self._cell(body, "Patrón")
+        self._entry(slot, self._var("output.filename_pattern", tk.StringVar))
 
-        self._row(frame, 7, "Duración máxima (s)")
-        ttk.Spinbox(frame, from_=10, to=36000, increment=60, width=7,
-                    textvariable=self._var("limits.max_seconds", tk.IntVar)).grid(row=7, column=1, sticky="w")
+        slot = self._cell(body, "Duración máx s")
+        self._spin(slot, self._var("limits.max_seconds", tk.IntVar), 10, 36000, 60)
 
-        ttk.Checkbutton(frame, text="Abrir la carpeta al terminar",
+        ttk.Checkbutton(body, text="Abrir la carpeta al terminar",
                         variable=self._var("output.open_folder_after", tk.BooleanVar)
-                        ).grid(row=8, column=0, columnspan=2, sticky="w", pady=(10, 0))
-        ttk.Checkbutton(frame, text="Mostrar aviso en la bandeja",
-                        variable=self._var("behavior.notify", tk.BooleanVar)
-                        ).grid(row=9, column=0, columnspan=2, sticky="w")
+                        ).pack(anchor="w", pady=(t.px(8), 0))
+        ttk.Checkbutton(body, text="Mostrar aviso en la bandeja",
+                        variable=self._var("behavior.notify", tk.BooleanVar)).pack(anchor="w")
 
-        self._row(frame, 11, "Ruta de ffmpeg")
-        ttk.Entry(frame, textvariable=self._var("ffmpeg_path", tk.StringVar), width=44
-                  ).grid(row=11, column=1, sticky="w", pady=(10, 0))
-        ttk.Label(frame, text="Vacío = buscar en el PATH.", foreground="#666"
-                  ).grid(row=12, column=1, sticky="w")
+        body = self._group(frame, "ffmpeg")
+        slot = self._cell(body, "Ruta")
+        self._entry(slot, self._var("ffmpeg_path", tk.StringVar))
+        self._hint(body, "Vacío = usar el que viene incluido o el del PATH.")
         return frame
 
-    def _tab_hotkeys(self, parent: ttk.Notebook) -> ttk.Frame:
-        frame = ttk.Frame(parent, padding=16)
+    def _tab_hotkeys(self, parent: ttk.Frame) -> ttk.Frame:
+        frame = ttk.Frame(parent)
+        body = self._group(frame, "Atajos globales")
         rows = [
             ("hotkeys.record_follow", "Definir área y grabar"),
-            ("hotkeys.record_last_size", "Grabar con el último tamaño"),
+            ("hotkeys.record_last_size", "Con el último tamaño"),
             ("hotkeys.record_window", "Grabar una ventana"),
-            ("hotkeys.record_fullscreen", "Grabar pantalla completa"),
+            ("hotkeys.record_fullscreen", "Pantalla completa"),
             ("hotkeys.stop", "Detener y guardar"),
             ("hotkeys.stop_alt", "Detener (alternativo)"),
         ]
-        for index, (path, label) in enumerate(rows):
-            self._row(frame, index, label)
-            ttk.Entry(frame, textvariable=self._var(path, tk.StringVar), width=30
-                      ).grid(row=index, column=1, sticky="w")
-        ttk.Label(
-            frame,
-            text="Formato: Ctrl / Alt / Mayús / Win + tecla.  Ej: Ctrl+Shift+PrintScreen\n"
-                 "Las dos teclas de detener solo quedan tomadas mientras se graba,\n"
-                 "por eso Escape puede usarse sin molestar al resto del sistema.\n"
-                 "Los cambios se aplican al guardar.",
-            foreground="#666", justify="left",
-        ).grid(row=len(rows), column=0, columnspan=2, sticky="w", pady=(14, 0))
+        for path, label in rows:
+            slot = self._cell(body, label, width=22)
+            self._entry(slot, self._var(path, tk.StringVar), width=26)
+        self._hint(
+            body,
+            "Formato: Ctrl / Alt / Mayús / Win + tecla.  Ej: Ctrl+Shift+PrintScreen\n"
+            "Las dos teclas de detener solo quedan tomadas mientras se graba,\n"
+            "por eso Escape puede usarse sin molestar al resto del sistema.\n"
+            "Los cambios se aplican al guardar.",
+        )
         return frame
 
     # --- acciones ----------------------------------------------------------

@@ -78,6 +78,12 @@ def run() -> bool:
     except Exception as exc:  # noqa: BLE001
         _check(False, "pystray", str(exc))
 
+    from . import theme
+
+    # Sin la fuente la app anda igual (cae a Consolas), pero si falta en el
+    # paquete es un error de empaquetado y conviene que el diagnóstico lo cante.
+    _check(theme.load_fonts(), "tipografía", f"{theme.FAMILY}  ({theme.FONT_FILE})")
+
     print("\n3. Captura de pantalla")
     w.enable_dpi_awareness()
     vx, vy, vw, vh = w.virtual_screen()

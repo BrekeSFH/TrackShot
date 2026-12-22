@@ -31,6 +31,16 @@ fuente completo de Trackshot está en https://github.com/BrekeSFH/TrackShot
 pystray se usa como biblioteca sin modificar; su licencia LGPL v3 es compatible con la
 GPL v3 de este proyecto.
 
+## Tipografía
+
+La interfaz usa **Departure Mono**, de Helena Zhang, en `trackshot/fonts/`. Se carga solo
+para el proceso de Trackshot: no se instala en Windows.
+
+- **Proyecto:** https://departuremono.com — https://github.com/rektdeckard/departure-mono
+- **Versión:** 1.500
+- **Licencia:** SIL Open Font License 1.1. El texto completo viaja junto a la fuente, en
+  `trackshot/fonts/OFL-DepartureMono.txt`.
+
 ## Sin componentes de terceros
 
 Toda la interacción con Windows (captura GDI, cursor, monitores, DPI, ventanas, atajos

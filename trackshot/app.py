@@ -18,6 +18,7 @@ from typing import Callable
 import pystray
 from pystray import Menu, MenuItem
 
+from . import theme
 from . import win32c as w
 from .config import LOG_PATH, Config
 from .dialogs import ask_session_name, show_about, show_window_picker
@@ -47,6 +48,7 @@ class TrackshotApp:
         self.root = tk.Tk()
         self.root.title(APP_TITLE)
         self.root.withdraw()
+        theme.apply(self.root)
 
         self.recorder = Recorder(
             self.config, on_change=self._on_state_change, on_finish=self._on_finish
@@ -320,10 +322,10 @@ class TrackshotApp:
             stop_key = describe(str(self.config.get("hotkeys.stop", "Escape")))
             output = self.recorder.current_output
             # Con un procedimiento activo conviene ver qué toma se está grabando.
-            clip = f"{output.stem}   ·   " if output and self.session else ""
+            clip = f"{output.stem}  ·  " if output and self.session else ""
             self.hud.update(
-                f"● REC  {self.recorder.elapsed_text()}   ·   {clip}"
-                f"{stop_key} para detener y guardar",
+                self.recorder.elapsed_text(),
+                f"{clip}{stop_key} para detener y guardar",
                 bounds, COLOR_RECORDING,
             )
         self._visual_job = self.root.after(REFRESH_MS, self._visual_tick)

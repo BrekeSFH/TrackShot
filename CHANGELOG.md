@@ -1,5 +1,27 @@
 # Cambios
 
+## Sin publicar
+
+### Interfaz nueva
+
+- Todas las ventanas pasan a un mismo lenguaje visual: papel y tinta, con el verde
+  fósforo como única señal de lo que está activo.
+- Tipografía pixel monoespaciada (Departure Mono, OFL), cargada solo para la app.
+- Cada ventana abre con una cabecera de tinta y se centra en el monitor donde está el
+  mouse, así el pie con los botones no queda debajo de la barra de tareas.
+- Preferencias: los valores van en celdas rotuladas y las opciones cortas (tamaños
+  rápidos, aspecto, formato) quedan todas a la vista en vez de en listas desplegables.
+  Zona muerta y suavizado se ajustan con una fila de barras.
+- Ensamblador: cada captura lleva su número grande, que se pone verde al elegirla; la
+  transición se elige con `CORTE | FUNDIDO`; el resumen se lee como un visor y el
+  progreso como un medidor de bloques.
+- Al definir el área, la indicación y las medidas van en carteles opacos, que se leen
+  sobre cualquier fondo. El marco de grabación suma esquinas de visor.
+- Ícono de bandeja en pixel art: damero en reposo, bloque rojo mientras graba.
+- `--diagnostico` verifica también que la tipografía esté disponible.
+- Se quitó la preferencia *Color del marco*: no tenía efecto, el marco siempre salía
+  verde al encuadrar y rojo al grabar.
+
 ## 1.1.0
 
 ### Procedimientos

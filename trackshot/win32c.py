@@ -291,6 +291,17 @@ def monitor_rect_at(x: int, y: int) -> tuple[int, int, int, int]:
     return virtual_screen()
 
 
+def work_area_at(x: int, y: int) -> tuple[int, int, int, int]:
+    """Como monitor_rect_at, pero sin la barra de tareas."""
+    hmon = user32.MonitorFromPoint(POINT(x, y), MONITOR_DEFAULTTONEAREST)
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
+    if hmon and user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
+        r = info.rcWork
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+    return virtual_screen()
+
+
 def cursor_state() -> tuple[int, int, int, bool]:
     """(x, y, hCursor, visible) del puntero en coordenadas virtuales."""
     info = CURSORINFO()

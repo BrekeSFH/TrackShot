@@ -17,6 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
+from . import theme as t
 from .assembler import (
     CUT, DEFAULT_FADE, FADE, AssemblyError, Clip, assemble, can_stream_copy,
     choose_canvas, probe_clip, total_duration,
@@ -29,8 +30,8 @@ from .naming import list_sessions
 THUMB_W, THUMB_H = 160, 90
 VIDEO_TYPES = [("Videos", "*.mp4 *.webm *.mkv *.mov *.avi"), ("Todos los archivos", "*.*")]
 
-BG_ROW = "#f4f4f5"
-BG_ROW_SELECTED = "#dbeafe"
+BG_ROW = t.FIELD
+BG_ROW_SELECTED = "#e1f4e7"  # papel apenas teñido del verde de la selección
 
 
 def _fmt(seconds: float) -> str:
@@ -59,45 +60,54 @@ class AssemblerWindow:
         self._status = tk.StringVar(value="Agregá las capturas que querés unir.")
 
         self.win = tk.Toplevel(root)
-        self.win.title("Armar un video con varias capturas")
-        self.win.geometry("760x640")
-        self.win.minsize(620, 480)
+        t.window(self.win, "Armar un video con varias capturas")
+        self.win.geometry(f"{t.px(780)}x{t.px(760)}")
+        self.win.minsize(t.px(640), t.px(560))
         self._build_ui()
         self.win.protocol("WM_DELETE_WINDOW", self._close)
         self.win.after(120, self._drain_thumbs)
+        t.center(self.win)
         self.win.focus_force()
 
     # --- construcción ------------------------------------------------------
 
     def _build_ui(self) -> None:
-        toolbar = ttk.Frame(self.win, padding=(12, 12, 12, 6))
+        px = t.px
+        t.banner(self.win, "Armar video", tag="TRACKSHOT / ENSAMBLADOR").pack(fill="x")
+
+        toolbar = ttk.Frame(self.win, padding=(px(16), px(12), px(16), px(4)))
         toolbar.pack(fill="x")
         self.btn_session = ttk.Button(
-            toolbar, text="📁  Cargar un procedimiento…", command=self._load_session
+            toolbar, text="CARGAR PROCEDIMIENTO…", command=self._load_session
         )
         self.btn_session.pack(side="left")
-        self.btn_add = ttk.Button(toolbar, text="➕  Agregar sueltas…", command=self._add_clips)
-        self.btn_add.pack(side="left", padx=(8, 0))
+        self.btn_add = ttk.Button(toolbar, text="AGREGAR SUELTAS…", command=self._add_clips)
+        self.btn_add.pack(side="left", padx=(px(8), 0))
         self.btn_up = ttk.Button(toolbar, text="↑", width=3, command=lambda: self._move(-1))
-        self.btn_up.pack(side="left", padx=(12, 0))
+        self.btn_up.pack(side="left", padx=(px(16), 0))
         self.btn_down = ttk.Button(toolbar, text="↓", width=3, command=lambda: self._move(1))
-        self.btn_down.pack(side="left", padx=(4, 0))
-        self.btn_remove = ttk.Button(toolbar, text="Quitar", command=self._remove)
-        self.btn_remove.pack(side="left", padx=(12, 0))
-        ttk.Label(toolbar, text="Doble clic en una captura para verla",
-                  foreground="#666").pack(side="right")
+        self.btn_down.pack(side="left", padx=(px(6), 0))
+        self.btn_remove = ttk.Button(toolbar, text="QUITAR", command=self._remove)
+        self.btn_remove.pack(side="left", padx=(px(16), 0))
+        t.hint(toolbar, "doble clic = ver").pack(side="right")
 
-        # Lista con scroll.
-        body = ttk.Frame(self.win, padding=(12, 0))
-        body.pack(fill="both", expand=True)
-        self.canvas = tk.Canvas(body, highlightthickness=1, highlightbackground="#d4d4d8",
-                                background="#ffffff")
-        scroll = ttk.Scrollbar(body, orient="vertical", command=self.canvas.yview)
+        # El pie va antes que la lista: así, al achicar la ventana, lo que se
+        # comprime es la lista y no los botones.
+        footer = ttk.Frame(self.win, padding=(px(16), 0, px(16), px(16)))
+        footer.pack(side="bottom", fill="x")
+        options = ttk.Frame(self.win, padding=(px(16), px(4), px(16), px(6)))
+        options.pack(side="bottom", fill="x")
+
+        # Lista con scroll, dentro de un grupo punteado.
+        group = t.Group(self.win, "Capturas", padding=(6, 6))
+        group.pack(fill="both", expand=True, padx=px(16), pady=(px(8), 0))
+        self.canvas = tk.Canvas(group.body, highlightthickness=0, background=t.PAPER)
+        scroll = ttk.Scrollbar(group.body, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=scroll.set)
         self.canvas.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
 
-        self.list_frame = tk.Frame(self.canvas, background="#ffffff")
+        self.list_frame = tk.Frame(self.canvas, background=t.PAPER)
         self.list_window = self.canvas.create_window(
             (0, 0), window=self.list_frame, anchor="nw"
         )
@@ -112,34 +122,38 @@ class AssemblerWindow:
         self.canvas.bind("<Enter>", lambda _e: self.canvas.bind_all("<MouseWheel>", self._wheel))
         self.canvas.bind("<Leave>", lambda _e: self.canvas.unbind_all("<MouseWheel>"))
 
-        # Opciones.
-        options = ttk.Frame(self.win, padding=(12, 10))
-        options.pack(fill="x")
-        ttk.Label(options, text="Duración del fundido").grid(row=0, column=0, sticky="w")
+        # Opciones: el fundido y los extremos, en celdas como las preferencias.
+        row = ttk.Frame(options)
+        row.pack(fill="x")
+        outer, slot = t.cell(row, "Fundido", width=9)
+        outer.pack(side="left")
         self.fade = tk.DoubleVar(value=DEFAULT_FADE)
-        ttk.Scale(options, from_=0.2, to=2.0, variable=self.fade, length=180,
-                  command=lambda _v: self._refresh_summary()).grid(row=0, column=1, padx=(10, 6))
-        self.fade_label = ttk.Label(options, text="0,5 s", width=6)
-        self.fade_label.grid(row=0, column=2, sticky="w")
+        t.TickSlider(slot, self.fade, 0.2, 2.0, ticks=24,
+                     command=self._refresh_summary).pack(side="left")
+        self.fade_label = ttk.Label(slot, text="0,5 s", width=6, anchor="e",
+                                    style="Field.TLabel")
+        self.fade_label.pack(side="left", padx=(px(8), 0))
 
         self.bookend = tk.BooleanVar(value=True)
-        ttk.Checkbutton(options, text="Aparecer desde negro y terminar en negro",
+        ttk.Checkbutton(row, text="Aparecer desde negro y terminar en negro",
                         variable=self.bookend, command=self._refresh_summary
-                        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+                        ).pack(side="left", padx=(px(16), 0))
 
-        self.summary = ttk.Label(options, text="", foreground="#444")
-        self.summary.grid(row=2, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        # Resumen como visor: verde sobre tinta.
+        self.summary = tk.Label(options, text="", background=t.INK, foreground=t.SIGNAL,
+                                font=t.font(), anchor="w", padx=px(10), pady=px(6))
+        self.summary.pack(fill="x", pady=(px(10), 0))
 
         # Pie.
-        footer = ttk.Frame(self.win, padding=(12, 0, 12, 12))
-        footer.pack(fill="x")
-        self.bar = ttk.Progressbar(footer, variable=self._progress, maximum=1.0)
-        self.bar.pack(fill="x", pady=(0, 8))
-        ttk.Label(footer, textvariable=self._status, foreground="#444").pack(side="left")
-        self.btn_close = ttk.Button(footer, text="Cerrar", command=self._close)
+        t.dotted_rule(footer).pack(fill="x", pady=(px(4), px(10)))
+        self.bar = t.BlockBar(footer, self._progress, maximum=1.0)
+        self.bar.pack(fill="x", pady=(0, px(10)))
+        ttk.Label(footer, textvariable=self._status).pack(side="left")
+        self.btn_close = ttk.Button(footer, text="CERRAR", command=self._close)
         self.btn_close.pack(side="right")
-        self.btn_save = ttk.Button(footer, text="Guardar video final…", command=self._export)
-        self.btn_save.pack(side="right", padx=(0, 8))
+        self.btn_save = ttk.Button(footer, text="GUARDAR VIDEO FINAL…", style="Primary.TButton",
+                                   command=self._export)
+        self.btn_save.pack(side="right", padx=(0, px(10)))
 
         self._rebuild_list()
 
@@ -154,14 +168,18 @@ class AssemblerWindow:
         self.row_widgets = []
 
         if not self.clips:
+            empty = tk.Frame(self.list_frame, background=t.PAPER)
+            empty.pack(pady=t.px(48))
+            tk.Label(empty, text="// TODAVÍA NO AGREGASTE CAPTURAS", background=t.INK,
+                     foreground=t.SIGNAL, font=t.font(), padx=t.px(10), pady=t.px(4)
+                     ).pack()
             tk.Label(
-                self.list_frame,
-                text="\n\nTodavía no agregaste capturas.\n\n"
-                     "«Cargar un procedimiento» trae todas sus tomas de una, ya en orden.\n"
+                empty,
+                text="«Cargar procedimiento» trae todas sus tomas de una, ya en orden.\n"
                      "«Agregar sueltas» te deja elegir videos a mano.\n\n"
-                     "Después podés reordenarlos con ↑ y ↓.\n",
-                background="#ffffff", foreground="#71717a", justify="center",
-            ).pack(pady=40)
+                     "Después podés reordenarlos con ↑ y ↓.",
+                background=t.PAPER, foreground=t.INK_SOFT, font=t.font(), justify="center",
+            ).pack(pady=(t.px(14), 0))
             self._refresh_summary()
             return
 
@@ -172,40 +190,52 @@ class AssemblerWindow:
         self._refresh_summary()
 
     def _build_row(self, index: int, clip: Clip) -> None:
+        """[ 01 │ miniatura │ nombre y datos ]: el número se pone verde al elegirla."""
+        px = t.px
         selected = index == self.selected
-        row = tk.Frame(self.list_frame, background=BG_ROW_SELECTED if selected else BG_ROW,
-                       padx=10, pady=8)
-        row.pack(fill="x", padx=10, pady=(8 if index == 0 else 0, 0))
+        face = BG_ROW_SELECTED if selected else BG_ROW
+        row = tk.Frame(self.list_frame, background=t.INK, padx=px(2), pady=px(2))
+        row.pack(fill="x", padx=(px(4), px(8)), pady=(px(6) if index == 0 else 0, 0))
 
+        number = tk.Label(row, text=f"{index + 1:02d}", font=t.font("title"), width=3,
+                          background=t.SIGNAL if selected else t.INK,
+                          foreground=t.INK if selected else t.PAPER)
+        number.pack(side="left", fill="y")
+
+        # Hueco de tamaño fijo: la fila no salta cuando llega la miniatura.
+        frame = tk.Frame(row, background=t.INK, width=THUMB_W, height=THUMB_H)
+        frame.pack(side="left", padx=(px(2), 0))
+        frame.pack_propagate(False)
         thumb = self.thumbs.get(clip.path)
-        holder = tk.Label(row, background="#18181b", width=0 if thumb else 22,
-                          height=0 if thumb else 5)
+        holder = tk.Label(frame, background=t.INK, foreground=t.INK_FAINT, font=t.font())
         if thumb:
             holder.configure(image=thumb)
         else:
-            holder.configure(text="…", foreground="#a1a1aa")
-        holder.pack(side="left")
+            holder.configure(text="▮▯▮▯")
+        holder.pack(fill="both", expand=True)
 
-        info = tk.Frame(row, background=row["background"])
-        info.pack(side="left", fill="both", expand=True, padx=(12, 0))
-        tk.Label(info, text=f"{index + 1}.  {clip.path.name}", background=row["background"],
-                 font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
-        tk.Label(info, text=f"{clip.label}   ·   {clip.width}×{clip.height}   ·   "
-                            f"{clip.fps:g} fps",
-                 background=row["background"], foreground="#52525b", anchor="w").pack(fill="x")
+        info = tk.Frame(row, background=face, padx=px(12), pady=px(10))
+        info.pack(side="left", fill="both", expand=True, padx=(px(2), 0))
+        tk.Label(info, text=clip.path.name, background=face, foreground=t.INK,
+                 font=t.font(), anchor="w").pack(fill="x")
+        tk.Label(info, text=f"{clip.label}  ·  {clip.width}×{clip.height}  ·  "
+                            f"{clip.fps:g} FPS",
+                 background=face, foreground=t.INK_SOFT, font=t.font("small"),
+                 anchor="w").pack(fill="x", pady=(px(4), 0))
+        if selected:
+            tk.Label(info, text="▶ SELECCIONADA", background=face, foreground=t.SIGNAL_DEEP,
+                     font=t.font("small"), anchor="w").pack(fill="x", pady=(px(8), 0))
 
-        for widget in (row, holder, info, *info.winfo_children()):
+        for widget in (row, number, frame, holder, info, *info.winfo_children()):
             widget.bind("<Button-1>", lambda _e, i=index: self._select(i))
             widget.bind("<Double-Button-1>", lambda _e, c=clip: self._preview(c))
         self.row_widgets.append(row)
 
     def _build_transition(self, index: int) -> None:
         """Selector entre dos clips: las dos opciones siempre a la vista."""
-        holder = tk.Frame(self.list_frame, background="#ffffff")
-        holder.pack(fill="x", padx=10)
-
-        tk.Frame(holder, background="#d4d4d8", height=1).pack(
-            side="left", fill="x", expand=True, pady=14, padx=(30, 10))
+        px = t.px
+        holder = tk.Frame(self.list_frame, background=t.PAPER)
+        holder.pack(fill="x", padx=(px(4), px(8)), pady=px(6))
 
         var = tk.StringVar(value=self.transitions[index])
 
@@ -213,15 +243,10 @@ class AssemblerWindow:
             self.transitions[index] = var.get()
             self._refresh_summary()
 
-        box = tk.Frame(holder, background="#ffffff")
-        box.pack(side="left")
-        tk.Radiobutton(box, text="Corte", value=CUT, variable=var, command=changed,
-                       background="#ffffff", activebackground="#ffffff").pack(side="left")
-        tk.Radiobutton(box, text="Fundido", value=FADE, variable=var, command=changed,
-                       background="#ffffff", activebackground="#ffffff").pack(side="left")
-
-        tk.Frame(holder, background="#d4d4d8", height=1).pack(
-            side="left", fill="x", expand=True, pady=14, padx=(10, 30))
+        t.dotted_rule(holder).pack(side="left", fill="x", expand=True, padx=(px(30), px(10)))
+        t.Segmented(holder, var, [(CUT, "Corte"), (FADE, "Fundido")], command=changed,
+                    background=t.PAPER).pack(side="left")
+        t.dotted_rule(holder).pack(side="left", fill="x", expand=True, padx=(px(10), px(30)))
 
     def _select(self, index: int) -> None:
         self.selected = index
@@ -230,7 +255,7 @@ class AssemblerWindow:
     def _refresh_summary(self) -> None:
         self.fade_label.configure(text=f"{self.fade.get():.1f} s".replace(".", ","))
         if not self.clips:
-            self.summary.configure(text="")
+            self.summary.configure(text="0 CAPTURAS  ·  DURACIÓN 0:00")
             self.btn_save.state(["disabled"])
             if not self._exporting:
                 self._status.set("Agregá las capturas que querés unir.")
@@ -243,10 +268,10 @@ class AssemblerWindow:
         duration = total_duration(self.clips, self.transitions, self.fade.get())
         width, height = choose_canvas(self.clips)
         fast = can_stream_copy(self.clips, self.transitions, self.bookend.get())
-        speed = "  ·   se guarda al instante (sin recodificar)" if fast else ""
+        speed = "  ·  AL INSTANTE, SIN RECODIFICAR" if fast else ""
         self.summary.configure(
-            text=f"{len(self.clips)} capturas   ·   duración final {_fmt(duration)}"
-                 f"   ·   {width}×{height}{speed}"
+            text=f"{len(self.clips)} CAPTURAS  ·  DURACIÓN {_fmt(duration)}"
+                 f"  ·  {width}×{height}{speed}"
         )
 
     # --- acciones ----------------------------------------------------------
@@ -428,7 +453,7 @@ class AssemblerWindow:
         self._status.set("Armando el video…")
         for button in (self.btn_save, self.btn_add, self.btn_remove, self.btn_up, self.btn_down):
             button.state(["disabled"])
-        self.btn_close.configure(text="Cancelar")
+        self.btn_close.configure(text="CANCELAR")
 
         clips = list(self.clips)
         transitions = list(self.transitions)
@@ -464,7 +489,7 @@ class AssemblerWindow:
         self._exporting = False
         for button in (self.btn_save, self.btn_add, self.btn_remove, self.btn_up, self.btn_down):
             button.state(["!disabled"])
-        self.btn_close.configure(text="Cerrar")
+        self.btn_close.configure(text="CERRAR")
         self._progress.set(0.0)
 
         error = result.get("error") or (

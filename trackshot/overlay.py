@@ -8,19 +8,22 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from . import theme as t
 from . import win32c as w
 
 # Color que Windows vuelve transparente: el centro del marco queda hueco y los
 # clics lo atraviesan. Tiene que ser un color que no usemos para dibujar.
 TRANSPARENT = "#ff00fe"
-EDGE_COLOR = "#101010"
+EDGE_COLOR = t.INK
 EDGE_WIDTH = 2
 REFRESH_MS = 33
 
-COLOR_ARMED = "#4ade80"  # verde: encuadrando, todavía no graba
-COLOR_RECORDING = "#f43f5e"  # rojo: grabando
+COLOR_ARMED = t.SIGNAL  # verde: encuadrando, todavía no graba
+COLOR_RECORDING = t.REC  # rojo: grabando
 
 HUD_GAP = 10
+CORNER = 18  # largo de las esquinas de visor
+CORNER_EXTRA = 3  # cuánto sobresalen por fuera del marco
 
 
 def _prepare(win: tk.Toplevel) -> bool:
@@ -91,7 +94,7 @@ class BoundsOverlay:
         x, y, width, height = region
 
         thickness = self.thickness
-        pad = thickness + EDGE_WIDTH
+        pad = thickness + EDGE_WIDTH + t.px(CORNER_EXTRA)
         outer_w, outer_h = width + 2 * pad, height + 2 * pad
 
         w.move_window(w.root_hwnd(self.win.winfo_id()), x - pad, y - pad, outer_w, outer_h)
@@ -115,34 +118,55 @@ class BoundsOverlay:
             outline=EDGE_COLOR, width=EDGE_WIDTH,
         )
 
+        # Esquinas de visor, como en el ícono: ocupan toda la banda que rodea el
+        # área, así nunca invaden lo que se graba.
+        arm = min(t.px(CORNER), width // 3, height // 3) + pad
+        for x0, y0, dx, dy in ((0, 0, 1, 1), (outer_w, 0, -1, 1),
+                               (0, outer_h, 1, -1), (outer_w, outer_h, -1, -1)):
+            canvas.create_rectangle(x0, y0, x0 + dx * arm, y0 + dy * pad,
+                                    fill=self.color, outline=EDGE_COLOR, width=1)
+            canvas.create_rectangle(x0, y0, x0 + dx * pad, y0 + dy * arm,
+                                    fill=self.color, outline=EDGE_COLOR, width=1)
+
 
 class HudWindow:
-    """Cartel flotante pegado al marco, con el estado y las teclas disponibles."""
+    """Cartel flotante pegado al marco: [● REC │ 00:12 │ qué hacer para detener]."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.win: tk.Toplevel | None = None
+        self.frame: tk.Frame | None = None
+        self.tag: tk.Label | None = None
+        self.clock: tk.Label | None = None
         self.label: tk.Label | None = None
         self._last: tuple | None = None
 
     def show(self) -> None:
         if self.win is not None:
             return
+        t.apply(self.root)
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
         win.attributes("-topmost", True)
         win.geometry("1x1+-32000+-32000")
-        win.configure(bg="#101010")
+        win.configure(bg=t.INK)
 
-        label = tk.Label(
-            win, text="", bg="#101010", fg="#f5f5f5",
-            font=("Segoe UI", 10), padx=12, pady=6, justify="left",
-        )
-        label.pack()
+        # Borde de papel finito: el cartel se lee sobre cualquier fondo.
+        frame = tk.Frame(win, bg=t.PAPER, padx=t.px(2), pady=t.px(2))
+        frame.pack()
+        tag = tk.Label(frame, text="● REC", bg=COLOR_RECORDING, fg=t.INK,
+                       font=t.font(), padx=t.px(8), pady=t.px(5))
+        tag.pack(side="left", fill="y")
+        clock = tk.Label(frame, text="", bg=t.INK, fg=t.PAPER, font=t.font("title"),
+                         padx=t.px(10))
+        clock.pack(side="left", fill="y")
+        label = tk.Label(frame, text="", bg=t.INK, fg=t.INK_FAINT, font=t.font(),
+                         padx=t.px(10), justify="left")
+        label.pack(side="left", fill="y")
 
         win.update_idletasks()
         _prepare(win)
-        self.win, self.label = win, label
+        self.win, self.frame, self.tag, self.clock, self.label = win, frame, tag, clock, label
         self._last = None
 
     def hide(self) -> None:
@@ -151,20 +175,23 @@ class HudWindow:
                 self.win.destroy()
             except tk.TclError:
                 pass
-        self.win = self.label = None
+        self.win = self.frame = self.tag = self.clock = self.label = None
         self._last = None
 
-    def update(self, text: str, region: tuple[int, int, int, int], accent: str) -> None:
-        if self.win is None or self.label is None:
+    def update(self, elapsed: str, detail: str, region: tuple[int, int, int, int],
+               accent: str) -> None:
+        if self.win is None or self.frame is None:
             return
-        if (text, region, accent) == self._last:
+        if (elapsed, detail, region, accent) == self._last:
             return
-        self._last = (text, region, accent)
+        self._last = (elapsed, detail, region, accent)
 
-        self.label.configure(text=text, fg=accent)
+        self.tag.configure(bg=accent)
+        self.clock.configure(text=elapsed)
+        self.label.configure(text=detail.upper())
         self.win.update_idletasks()
-        width = self.label.winfo_reqwidth()
-        height = self.label.winfo_reqheight()
+        width = self.frame.winfo_reqwidth()
+        height = self.frame.winfo_reqheight()
 
         x, y, _rw, region_h = region
         top = y - height - HUD_GAP

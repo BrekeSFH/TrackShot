@@ -50,7 +50,6 @@ DEFAULTS: dict[str, Any] = {
         # Marco en pantalla con los límites de lo que se está grabando.
         # Se excluye de la captura, así que no sale en el video.
         "show_bounds": True,
-        "color": "#4ade80",
         "thickness": 2,
     },
     "capture": {

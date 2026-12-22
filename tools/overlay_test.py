@@ -25,10 +25,10 @@ from PIL import Image  # noqa: E402
 from trackshot import win32c as w  # noqa: E402
 from trackshot.config import Config  # noqa: E402
 from trackshot.encoder import find_ffmpeg  # noqa: E402
-from trackshot.overlay import BoundsOverlay  # noqa: E402
+from trackshot.overlay import COLOR_ARMED, BoundsOverlay  # noqa: E402
 from trackshot.recorder import Recorder  # noqa: E402
 
-ACCENT = (74, 222, 128)  # #4ade80
+ACCENT = tuple(int(COLOR_ARMED[i:i + 2], 16) for i in (1, 3, 5))  # el color por defecto del marco
 TOLERANCE = 40
 RECORD_MS = 7000
 CREATE_NO_WINDOW = 0x08000000

@@ -220,8 +220,8 @@ En *Preferencias → Puntero*:
 - **Marcar los clics** — un anillo rojo mientras el botón está apretado, para que se vea
   *dónde* hiciste clic y no solo que algo cambió.
 
-Más abajo en la misma pestaña está el **marco del área**: si lo mostrás o no, su grosor y
-su color. Verde mientras encuadrás, rojo mientras grabás.
+Más abajo en la misma pestaña está el **marco del área**: si lo mostrás o no, y su grosor.
+Verde mientras encuadrás, rojo mientras grabás.
 
 ---
 
@@ -341,6 +341,8 @@ trackshot/
   dialogs.py    Elegir ventana, Acerca de
   prefs.py      Preferencias
   icons.py      Íconos de bandeja generados con Pillow
+  theme.py      Tema visual: colores, tipografía, estilos y widgets propios
+  fonts/        Departure Mono (OFL), la tipografía de la interfaz
   app.py        Menú de bandeja y coordinación
 ```
 
