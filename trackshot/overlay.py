@@ -16,7 +16,7 @@ from . import win32c as w
 TRANSPARENT = "#ff00fe"
 EDGE_COLOR = t.INK
 EDGE_WIDTH = 2
-REFRESH_MS = 33
+REFRESH_MS = 16  # a 60 Hz, igual que la cámara: el marco no va a los saltos
 
 COLOR_ARMED = t.SIGNAL  # verde: encuadrando, todavía no graba
 COLOR_RECORDING = t.REC  # rojo: grabando
@@ -48,6 +48,7 @@ class BoundsOverlay:
         self.win: tk.Toplevel | None = None
         self.canvas: tk.Canvas | None = None
         self._last: tuple | None = None
+        self._region: tuple | None = None
         self.excluded_from_capture = False
 
     def show(self) -> None:
@@ -75,6 +76,7 @@ class BoundsOverlay:
 
         self.win, self.canvas = win, canvas
         self._last = None
+        self._region = None
 
     def hide(self) -> None:
         if self.win is not None:
@@ -84,13 +86,16 @@ class BoundsOverlay:
                 pass
         self.win = self.canvas = None
         self._last = None
+        self._region = None
 
     def set_region(self, region: tuple[int, int, int, int]) -> None:
-        """Reposiciona y redibuja el marco. Barato si nada cambió."""
-        key = (region, self.color, self.thickness)
-        if key == self._last or self.win is None or self.canvas is None:
+        """Reposiciona el marco y lo redibuja solo si cambió su forma.
+
+        Durante el seguimiento se llama hasta 60 veces por segundo y casi siempre
+        cambia solo la posición: mover la ventana alcanza."""
+        if self.win is None or self.canvas is None or region == self._region:
             return
-        self._last = key
+        self._region = region
         x, y, width, height = region
 
         thickness = self.thickness
@@ -98,6 +103,11 @@ class BoundsOverlay:
         outer_w, outer_h = width + 2 * pad, height + 2 * pad
 
         w.move_window(w.root_hwnd(self.win.winfo_id()), x - pad, y - pad, outer_w, outer_h)
+
+        key = (width, height, self.color, self.thickness)
+        if key == self._last:
+            return
+        self._last = key
 
         canvas = self.canvas
         canvas.delete("all")

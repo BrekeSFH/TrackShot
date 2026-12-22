@@ -2,6 +2,16 @@
 
 ## Sin publicar
 
+### Seguimiento
+
+- El recuadro ya no se queda atrás del mouse: por rápido que lo muevas, el puntero
+  nunca sale del cuadro. Con movimientos bruscos la cámara va pegada, y cuando el mouse
+  se calma vuelve a la zona muerta con el suavizado de siempre.
+- La cámara se mueve 60 veces por segundo, no solo una vez por cuadro del video: el
+  marco en pantalla acompaña fluido en vez de a saltos, y cada cuadro sale con la
+  posición más reciente.
+- El suavizado se mide en tiempo: se siente igual grabando a 15 que a 60 fps.
+
 ### Interfaz nueva
 
 - Todas las ventanas pasan a un mismo lenguaje visual: papel y tinta, con el verde

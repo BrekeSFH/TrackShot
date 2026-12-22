@@ -19,7 +19,7 @@ from trackshot.capture import Grabber  # noqa: E402
 from trackshot.config import Config  # noqa: E402
 from trackshot.encoder import find_ffmpeg  # noqa: E402
 from trackshot.recorder import Recorder  # noqa: E402
-from trackshot.tracker import CameraTracker  # noqa: E402
+from trackshot.tracker import LEASH, CameraTracker  # noqa: E402
 
 SECONDS = 3.0
 CREATE_NO_WINDOW = 0x08000000
@@ -73,6 +73,25 @@ def main() -> int:
     passed &= check("persigue al cursor fuera de la zona muerta", moved != still, str(moved))
     clamped = all(0 <= moved[0] <= 1920 - 400 and 0 <= moved[1] <= 1080 - 300 for _ in [0])
     passed &= check("no se sale de la pantalla", clamped)
+
+    # Un tirón de 700 px en un solo paso: el suavizado solo no llega, la correa sí.
+    tracker = CameraTracker(400, 300, (0, 0, 1920, 1080), dead_zone=0.35, smoothing=0.18)
+    tracker.snap_to(700, 540)
+    x, y = tracker.update(1400, 540)
+    margin = min(1400 - x, x + 400 - 1400)
+    passed &= check("un tirón brusco no deja al cursor fuera del cuadro",
+                    margin >= 400 * LEASH - 1, f"{margin} px del borde")
+
+    # El mismo segundo de seguimiento a 15 y a 60 actualizaciones por segundo.
+    ends = []
+    for rate in (15, 60):
+        tracker = CameraTracker(400, 300, (0, 0, 1920, 1080), dead_zone=0.35, smoothing=0.18)
+        tracker.snap_to(700, 540)
+        for _ in range(rate):
+            end = tracker.update(900, 540, 1 / rate)
+        ends.append(end[0])
+    passed &= check("se siente igual a cualquier cadencia", abs(ends[0] - ends[1]) <= 2,
+                    f"{ends[0]} vs {ends[1]}")
 
     print("\n4. Grabación completa (modo seguir puntero)")
     with tempfile.TemporaryDirectory() as tmp:

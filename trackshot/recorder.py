@@ -20,6 +20,11 @@ Mode = str  # "follow" | "region" | "window" | "fullscreen"
 
 EXTENSIONS = {"mp4": ".mp4", "webm": ".webm", "gif": ".gif"}
 
+# Cada cuánto se mueve la cámara entre cuadro y cuadro del video. Más seguido
+# que los fps: el marco en pantalla acompaña al mouse sin escalones y cada
+# cuadro sale con la posición más fresca.
+CAMERA_STEP = 1 / 60
+
 
 class Recorder:
     def __init__(
@@ -183,18 +188,31 @@ class Recorder:
             frame_time = 1.0 / fps
             begin = time.perf_counter()
             index = 0
+            moved_at = begin
+
+            def follow() -> tuple[int, int]:
+                """Avanza la cámara el tiempo real transcurrido y publica el encuadre."""
+                nonlocal moved_at
+                now = time.perf_counter()
+                cx, cy, *_ = w.cursor_state()
+                position = tracker.update(cx, cy, now - moved_at)
+                moved_at = now
+                self.current_region = (*position, view_w, view_h)
+                return position
 
             while not self._stop.is_set():
                 due = begin + index * frame_time
-                delay = due - time.perf_counter()
-                if delay > 0:
-                    time.sleep(delay)
+                while (delay := due - time.perf_counter()) > 0 and not self._stop.is_set():
+                    if tracker is None:
+                        time.sleep(delay)
+                        break
+                    follow()
+                    time.sleep(min(delay, CAMERA_STEP))
                 if max_seconds and (time.perf_counter() - begin) >= max_seconds:
                     break
 
                 if tracker is not None:
-                    cx, cy, *_ = w.cursor_state()
-                    x, y = tracker.update(cx, cy)
+                    x, y = follow()
                 elif mode == "window" and hwnd and w.user32.IsWindow(hwnd):
                     # La ventana puede moverse: seguimos su posición, no su tamaño.
                     rect = w.window_rect(hwnd)

@@ -128,6 +128,12 @@ movimiento y sería inmirable. En cambio hay dos parámetros, en *Preferencias �
   sí salió de la zona muerta. Bajo = movimiento lento y cinematográfico. Alto = pegado
   al cursor.
 
+Y por rápido que muevas el mouse, el puntero **nunca queda fuera del cuadro**: si el
+suavizado no llega, la cámara lo acompaña pegada, con un margen del 12% del borde, y
+cuando el mouse se calma vuelve a llevarlo a la zona muerta. La cámara se actualiza 60
+veces por segundo aunque el video tenga menos cuadros, así el marco en pantalla
+acompaña sin escalones.
+
 La cámara nunca se sale de los bordes de la pantalla.
 
 ---
