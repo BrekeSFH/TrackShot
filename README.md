@@ -4,7 +4,7 @@
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6.svg)](#instalar)
 [![Descargar](https://img.shields.io/github/v/release/BrekeSFH/TrackShot?label=descargar)](https://github.com/BrekeSFH/TrackShot/releases/latest)
 
-Greenshot, pero en video. Vive en la bandeja de Windows y graba una zona de tamaño
+Inspirada en Greenshot, pero para video. Vive en la bandeja de Windows y graba una zona de tamaño
 configurable que **sigue al puntero**, para documentar procesos y procedimientos sin
 tener que grabar la pantalla entera ni editar después.
 
