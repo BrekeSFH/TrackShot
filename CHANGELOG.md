@@ -1,5 +1,13 @@
 # Cambios
 
+## Sin publicar
+
+### Arreglos
+
+- **Buscar actualizaciones** ya funciona en redes con un proxy que pide usuario y
+  contraseña: si el proxy no deja pasar, la descarga va directo a GitHub. Si tampoco hay
+  salida directa, la ventana lo explica y ofrece bajar el instalador con el navegador.
+
 ## 1.2.0
 
 ### Seguimiento

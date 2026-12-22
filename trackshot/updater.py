@@ -97,6 +97,52 @@ def _context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
+def _is_proxy_auth(exc: BaseException) -> bool:
+    """El proxy pidió usuario y contraseña. Con HTTPS llega como «Tunnel
+    connection failed: 407» dentro de un URLError, no como HTTPError."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 407
+    return "407" in str(getattr(exc, "reason", exc))
+
+
+def _open(request: urllib.request.Request):
+    """Abre la URL por el proxy de Windows y, si ese proxy no deja pasar, directo.
+
+    En redes corporativas es común que el proxy pida credenciales que urllib no
+    sabe dar (NTLM/Kerberos) mientras la salida directa a GitHub está permitida:
+    pasa con la descarga del instalador, que redirige a otro dominio."""
+    https = urllib.request.HTTPSHandler(context=_context())
+    openers = [urllib.request.build_opener(https)]
+    if urllib.request.getproxies().get(request.type):
+        openers.append(urllib.request.build_opener(urllib.request.ProxyHandler({}), https))
+
+    first_error: BaseException | None = None
+    for index, opener in enumerate(openers):
+        last = index == len(openers) - 1
+        # Un pedido nuevo por intento: al pasar por un proxy, urllib le cambia el
+        # destino al objeto, y reusarlo mandaría el intento directo al proxy otra vez.
+        attempt = urllib.request.Request(request.full_url, headers=dict(request.headers))
+        try:
+            return opener.open(attempt, timeout=TIMEOUT)
+        except urllib.error.HTTPError as exc:
+            # Un error de GitHub (404, 403…) no se arregla cambiando de camino.
+            if exc.code != 407 or (last and first_error is None):
+                raise
+            first_error = first_error or exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if not last:
+                first_error = exc
+                continue
+            # Si tampoco hay salida directa, lo que explica el problema es que el
+            # proxy pidió credenciales, no que la conexión directa esté cerrada.
+            if first_error is not None and _is_proxy_auth(first_error):
+                raise first_error from exc
+            raise
+        if last and first_error is not None:
+            raise first_error
+    raise AssertionError("inalcanzable")
+
+
 def _release_notes(body: str) -> str:
     """Lo que vale la pena mostrar del cuerpo de la release: la sección de
     novedades si la hay, y si no, todo menos las instrucciones de instalación."""
@@ -117,8 +163,7 @@ def _release_notes(body: str) -> str:
 def fetch_latest(url: str = LATEST_URL) -> Release:
     """Consulta la última release publicada. Lanza UpdateError si no se puede."""
     try:
-        with urllib.request.urlopen(_request(url, "application/vnd.github+json"),
-                                    timeout=TIMEOUT, context=_context()) as response:
+        with _open(_request(url, "application/vnd.github+json")) as response:
             data = json.load(response)
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -130,6 +175,8 @@ def fetch_latest(url: str = LATEST_URL) -> Release:
                               "Probá de nuevo en unos minutos.") from exc
         raise UpdateError(f"GitHub respondió con un error ({exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        if _is_proxy_auth(exc):
+            raise UpdateError(PROXY_AUTH) from exc
         raise UpdateError("No se pudo conectar con GitHub. "
                           "Revisá la conexión a internet.") from exc
     except ValueError as exc:
@@ -181,8 +228,7 @@ def download(
     digest = hashlib.sha256()
     done = 0
     try:
-        with urllib.request.urlopen(_request(release.asset_url, "application/octet-stream"),
-                                    timeout=TIMEOUT, context=_context()) as response, \
+        with _open(_request(release.asset_url, "application/octet-stream")) as response, \
                 open(partial, "wb") as out:
             total = int(response.headers.get("Content-Length") or release.size or 0)
             while True:
@@ -206,6 +252,8 @@ def download(
         raise UpdateError(f"GitHub respondió con un error ({exc.code}) al descargar.") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         partial.unlink(missing_ok=True)
+        if _is_proxy_auth(exc):
+            raise UpdateError(PROXY_AUTH) from exc
         raise UpdateError("Se cortó la descarga. Probá de nuevo.") from exc
 
     if release.size and done != release.size:

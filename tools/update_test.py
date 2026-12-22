@@ -128,6 +128,41 @@ def main() -> int:
         passed &= check("se puede cancelar", False)
     except updater.UpdateError as exc:
         passed &= check("se puede cancelar", "cancelada" in str(exc))
+
+    # Como en una red corporativa: el proxy de Windows pide credenciales (407).
+    class Proxy407(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            self.send_response(407, "Proxy Authentication Required")
+            self.send_header("Proxy-Authenticate", "NTLM")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_args) -> None:
+            pass
+
+    proxy = http.server.HTTPServer(("127.0.0.1", 0), Proxy407)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    saved = {key: os.environ.pop(key, None) for key in ("NO_PROXY", "no_proxy")}
+    os.environ["HTTP_PROXY"] = f"http://127.0.0.1:{proxy.server_address[1]}"
+    try:
+        path = updater.download(fake_release(url=url, sha256=good, size=len(payload)),
+                                folder=dest)
+        passed &= check("si el proxy pide credenciales, baja directo",
+                        path.read_bytes() == payload)
+    except updater.UpdateError as exc:
+        passed &= check("si el proxy pide credenciales, baja directo", False, str(exc))
+
+    closed = "http://127.0.0.1:1/setup.exe"  # nadie escucha ahí: no hay salida directa
+    try:
+        updater.download(fake_release(url=closed, sha256=good, size=len(payload)),
+                         folder=dest)
+        passed &= check("sin salida directa avisa del proxy", False)
+    except updater.UpdateError as exc:
+        passed &= check("sin salida directa avisa del proxy", "proxy" in str(exc), str(exc)[:50])
+    finally:
+        del os.environ["HTTP_PROXY"]
+        os.environ.update({k: v for k, v in saved.items() if v is not None})
+        proxy.shutdown()
     server.shutdown()
 
     print("\n5. Ventana")
