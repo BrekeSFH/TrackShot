@@ -252,6 +252,7 @@ Preferencias…
 ─────────
 Ayuda
 Acerca de Trackshot
+Buscar actualizaciones…
 ─────────
 Salir
 ```
@@ -265,6 +266,22 @@ de seguir al puntero. Sirve para filmar un panel o una ventana que no se mueve.
 Nota: *Grabar una ventana* desde el **menú** abre una lista para elegir; desde el
 **atajo** toma directamente la ventana activa (desde el menú no se puede, porque la
 ventana activa pasaría a ser el propio menú).
+
+---
+
+## Actualizar
+
+Desde la bandeja, **Buscar actualizaciones…** consulta la última versión publicada en
+GitHub. Si hay una más nueva, muestra sus novedades y ofrece **Descargar e instalar**:
+baja el instalador, comprueba que sea idéntico al publicado (SHA-256) y lo ejecuta.
+Trackshot se cierra, se actualiza y vuelve a abrirse solo. La configuración y los
+videos no se tocan.
+
+Si la red usa un proxy con usuario y contraseña, Trackshot no puede pasarlo: la ventana
+lo avisa y ofrece bajar el instalador desde GitHub con el navegador.
+
+Corriendo desde el código, la ventana avisa de la versión nueva pero no instala nada:
+ahí se actualiza con `git pull`.
 
 ---
 
@@ -320,6 +337,7 @@ apaga el marco a propósito para no grabarlo dentro del video, y te avisa.
 .\.venv\Scripts\python.exe tools\naming_test.py     # slugs, numeración, procedimientos
 .\.venv\Scripts\python.exe tools\assemble_test.py   # cortes, fundidos y escalado
 .\.venv\Scripts\python.exe tools\editor_test.py     # la ventana de armado, por código
+.\.venv\Scripts\python.exe tools\update_test.py     # buscar, verificar y bajar versiones
 ```
 
 `flow_test` levanta la app de verdad y la maneja con teclado y mouse sintéticos:

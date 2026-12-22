@@ -97,25 +97,16 @@ jobs:
           name: Trackshot-${{ steps.version.outputs.value }}-setup
           path: dist/installer/*.exe
 
+      - name: Armar el texto de la release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python tools/release_notes.py "${{ steps.version.outputs.value }}" "${{ steps.hash.outputs.sha256 }}" release-notes.md
+
+      # La sección «Novedades» sale del CHANGELOG y es la que muestra la ventana
+      # de actualizaciones de la app.
       - name: Publicar la release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/installer/*.exe
           generate_release_notes: true
-          body: |
-            ## Instalación
-
-            Bajá `Trackshot-${{ steps.version.outputs.value }}-setup.exe` y ejecutalo.
-            Se instala por usuario, sin pedir permisos de administrador, y trae ffmpeg
-            adentro: no hace falta instalar nada más.
-
-            Windows SmartScreen puede avisar que no reconoce el programa, porque el
-            instalador no está firmado con un certificado comercial. Es
-            **Más información → Ejecutar de todas formas**.
-
-            `SHA256: ${{ steps.hash.outputs.sha256 }}`
-
-            ---
-            Trackshot es software libre bajo GPL v3 e incluye FFmpeg (también GPL).
-            Ver `LICENSE` y `THIRD-PARTY.md`.
+          body_path: release-notes.md

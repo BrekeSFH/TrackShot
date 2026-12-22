@@ -32,6 +32,14 @@
 - Se quitó la preferencia *Color del marco*: no tenía efecto, el marco siempre salía
   verde al encuadrar y rojo al grabar.
 
+### Actualizaciones
+
+- **Buscar actualizaciones…** en la bandeja: si hay una versión nueva, muestra sus
+  novedades y la descarga e instala con un clic. Trackshot se cierra, se actualiza y
+  vuelve a abrirse solo.
+- La descarga se verifica contra el SHA-256 publicado antes de ejecutarla.
+- Las releases incluyen las novedades del CHANGELOG, que son las que muestra la app.
+
 ## 1.1.0
 
 ### Procedimientos

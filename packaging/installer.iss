@@ -66,6 +66,9 @@ Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: startup
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Iniciar {#AppName} ahora"; Flags: nowait postinstall skipifsilent
+; La actualización desde la app instala en silencio (/SILENT) y cierra Trackshot:
+; esta entrada lo vuelve a abrir al terminar. Solo corre en modo silencioso.
+Filename: "{app}\{#AppExe}"; Flags: nowait postinstall skipifnotsilent
 
 [UninstallDelete]
 ; La configuración del usuario no se toca al desinstalar; solo los restos del log.

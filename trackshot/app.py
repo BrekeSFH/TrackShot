@@ -31,6 +31,8 @@ from .overlay import COLOR_RECORDING, REFRESH_MS, BoundsOverlay, HudWindow
 from .prefs import PreferencesDialog
 from .recorder import Recorder
 from .selector import select_region
+from .update_dialog import UpdateDialog
+from .updater import UpdateError, launch_installer
 
 APP_TITLE = "Trackshot"
 MUTEX_NAME = "Local\\TrackshotSingleInstance"
@@ -69,6 +71,7 @@ class TrackshotApp:
         self._visual_job: str | None = None
         self._selecting = False
         self._assembler: AssemblerWindow | None = None
+        self._updates: UpdateDialog | None = None
 
     # --- utilidades --------------------------------------------------------
 
@@ -402,6 +405,22 @@ class TrackshotApp:
     def act_about(self) -> None:
         self._post(lambda: show_about(self.root))
 
+    def act_check_updates(self) -> None:
+        def open_it() -> None:
+            if self._updates is not None and self._updates.win.winfo_exists():
+                self._updates.win.focus_force()
+                return
+            self._updates = UpdateDialog(self.root, self._install_update)
+
+        self._post(open_it)
+
+    def _install_update(self, installer: Path) -> None:
+        """Lanza el instalador y cierra la app: Inno Setup la vuelve a abrir al terminar."""
+        if self.recorder.active:
+            raise UpdateError("Hay una grabación en curso. Detenela y volvé a intentar.")
+        launch_installer(installer)
+        self.act_quit()
+
     def act_quit(self) -> None:
         self.recorder.stop()
         if self.hotkeys:
@@ -521,6 +540,10 @@ class TrackshotApp:
         yield Menu.SEPARATOR
         yield MenuItem("Ayuda", lambda _i: self.act_help())
         yield MenuItem("Acerca de Trackshot", lambda _i: self.act_about())
+        yield MenuItem(
+            "Buscar actualizaciones…", lambda _i: self.act_check_updates(),
+            visible=not recording,
+        )
         yield Menu.SEPARATOR
         yield MenuItem("Salir", lambda _i: self.act_quit())
 
