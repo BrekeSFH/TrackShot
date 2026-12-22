@@ -1,6 +1,6 @@
 # Cambios
 
-## Sin publicar
+## 1.2.0
 
 ### Seguimiento
 
