@@ -72,9 +72,9 @@ class _Chip:
 
     def place(self, x: int, y: int) -> None:
         width, height = self.size()
+        # move_window la deja arriba de todo sin activarla. Un lift() de Tk acá
+        # podría quitarle al velo la captura del mouse en pleno arrastre.
         w.move_window(w.root_hwnd(self.win.winfo_id()), int(x), int(y), width, height)
-        # Al hacer clic, Windows sube el velo por encima: lo volvemos a dejar arriba.
-        self.win.lift()
 
     def destroy(self) -> None:
         try:
@@ -116,7 +116,7 @@ def select_region(
     guide.ready()
     mx, my, mw, _mh = w.monitor_rect_at(*w.cursor_state()[:2])
     guide_w, _guide_h = guide.size()
-    guide.place(mx + (mw - guide_w) // 2, my + t.px(24))
+    guide_at = (mx + (mw - guide_w) // 2, my + t.px(24))
 
     # Medidas mientras se arrastra: rótulo verde lleno, como el visor del ensamblador.
     measure = _Chip(root)
@@ -212,8 +212,8 @@ def select_region(
         win.grab_set()
     except tk.TclError:
         pass
-    # El foco sube el velo: la guía tiene que quedar por encima.
-    guide.win.lift()
+    # Recién ahora, después de que el foco subió el velo: así la guía queda encima.
+    guide.place(*guide_at)
 
 
 def _ratio_label(aspect: float) -> str:
