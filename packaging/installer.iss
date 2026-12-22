@@ -7,7 +7,7 @@
 #define AppName        "Trackshot"
 ; La versión se puede pasar desde afuera:  ISCC /DAppVersion=1.2.3 installer.iss
 #ifndef AppVersion
-  #define AppVersion   "1.2.0"
+  #define AppVersion   "1.2.1"
 #endif
 #define AppPublisher   "BrekeSFH"
 #define AppExe         "Trackshot.exe"
