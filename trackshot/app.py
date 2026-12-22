@@ -25,7 +25,7 @@ from .dialogs import ask_session_name, show_about, show_window_picker
 from .editor import AssemblerWindow
 from .encoder import FFmpegNotFound, find_ffmpeg
 from .hotkeys import HotkeyManager, describe
-from .icons import ICON_IDLE, ICON_RECORDING
+from .icons import ICON_IDLE, ICON_RECORDING, tray_icon_class
 from .naming import list_sessions, slugify
 from .overlay import COLOR_RECORDING, REFRESH_MS, BoundsOverlay, HudWindow
 from .prefs import PreferencesDialog
@@ -55,7 +55,7 @@ class TrackshotApp:
         self.recorder = Recorder(
             self.config, on_change=self._on_state_change, on_finish=self._on_finish
         )
-        self.icon = pystray.Icon(
+        self.icon = tray_icon_class(pystray.Icon)(
             "trackshot", ICON_IDLE, APP_TITLE, menu=Menu(self._menu_items)
         )
         self.hotkeys: HotkeyManager | None = None

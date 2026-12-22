@@ -27,7 +27,9 @@
   progreso como un medidor de bloques.
 - Al definir el área, la indicación y las medidas van en carteles opacos, que se leen
   sobre cualquier fondo. El marco de grabación suma esquinas de visor.
-- Ícono de bandeja en pixel art: damero en reposo, bloque rojo mientras graba.
+- Ícono nuevo: un ojo con rayos, en tiza sobre negro, con TRACK / SHOT en los tamaños
+  grandes. Cada tamaño está dibujado aparte (el de 16 px, píxel por píxel) y la bandeja
+  usa el que corresponde en vez de achicar uno grande. Grabando, el iris se pone rojo.
 - `--diagnostico` verifica también que la tipografía esté disponible.
 - Se quitó la preferencia *Color del marco*: no tenía efecto, el marco siempre salía
   verde al encuadrar y rojo al grabar.

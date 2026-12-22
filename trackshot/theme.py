@@ -117,9 +117,10 @@ def apply(widget: tk.Misc) -> None:
     _style(root)
 
     try:
-        from .icons import ICON_IDLE
+        from .icons import make_icon
 
-        root.iconphoto(True, _photo(root, ICON_IDLE))
+        # Varios tamaños: Windows elige el de la barra de título y el de Alt+Tab.
+        root.iconphoto(True, *(_photo(root, make_icon(size)) for size in (64, 32, 16)))
     except tk.TclError:
         pass
 

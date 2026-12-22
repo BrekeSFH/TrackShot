@@ -257,8 +257,8 @@ Buscar actualizaciones…
 Salir
 ```
 
-Mientras grabás, todas esas entradas se reemplazan por **Detener y guardar**. El ícono se
-pone rojo y el globito del mouse muestra el tiempo transcurrido.
+Mientras grabás, todas esas entradas se reemplazan por **Detener y guardar**. El iris
+del ojo del ícono se pone rojo y el globito del mouse muestra el tiempo transcurrido.
 
 *Grabar un área fija* usa el mismo arrastre 16:9, pero el recuadro se queda quieto en vez
 de seguir al puntero. Sirve para filmar un panel o una ventana que no se mueve.
